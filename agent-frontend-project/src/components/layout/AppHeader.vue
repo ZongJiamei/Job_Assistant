@@ -39,7 +39,7 @@ function handleLogout() {
             <span class="brand__icon">
                 <el-icon><School /></el-icon>
             </span>
-            <span class="brand__name">学面通AI</span>
+            <span class="brand__name">AI面试助手</span>
         </div>
 
         <!-- 导航标签 -->

@@ -5,7 +5,7 @@
             <div class="brand-icon" aria-hidden="true">
                 <img class="brand-icon__img" :src="logoUrl" alt="logo" />
             </div>
-            <div class="brand-title">学面通AI</div>
+            <div class="brand-title">AI面试助手</div>
         </div>
 
         <el-upload
@@ -172,14 +172,13 @@ async function handleSubmit() {
             const token = await login({ username: form.account, password: form.password })
             setTokens(token)
 
-            // 3. 如果有头像，则上传头像
+            // 3. 如果有头像，则上传（后端会把路径写入 users.avatar）
             if (avatarFile.value) {
-                const res = await uploadAvatar(avatarFile.value)
-                userStore.updateUserAvatar(res.avatar_url) // 更新全局状态
+                await uploadAvatar(avatarFile.value)
             }
 
-            // 4. 获取用户信息并跳转
-            await userStore.fetchUser() // 拉取并更新用户信息
+            // 4. 从后端拉取用户信息（头像以数据库为准，避免本地状态覆盖）
+            await userStore.fetchUser()
             ElMessage.success('欢迎您！已成功登录')
             const redirect =
                 typeof route.query.redirect === 'string' ? route.query.redirect : '/interview-room'
