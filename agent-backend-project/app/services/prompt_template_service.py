@@ -11,7 +11,7 @@ from app.db.models import PromptTemplate
 from app.utils.prompt_logger import log_redis_status
 
 
-AGENT_CONFIG = {
+AGENT_CONFIG = {#7个智能体
     "flow_controller": {"scene": "workflow", "name": "流程总控Agent"},
     "resume_parser": {"scene": "resume", "name": "资料&简历解析Agent"},
     "quiz_generate_workflow": {"scene": "quiz", "name": "出题题库Agent"},

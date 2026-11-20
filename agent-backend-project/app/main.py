@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.core import register_exception_handlers
 from app.core.logging_config import main_logger  # 导入日志配置
 from app.db.base import Base
-from app.db.database import engine, get_db
+from app.db.database import SessionLocal, engine, get_db
+from app.services.prompt_template_service import prompt_template_manager
 # 导入 Base 和 engine
 from app.routes import auth_router, interview_router, session_router, user_router, upload_router, prompt_router
 
@@ -21,6 +22,12 @@ async def lifespan(_: FastAPI):
     # 为简化流程，使用 create_all() 自动创建表
     # 注意：生产环境推荐使用 Alembic 进行数据库版本管理
     Base.metadata.create_all(engine)
+    # 启动时把所有生效模板预热到 Redis，之后读取走缓存而非查库。
+    db = SessionLocal()
+    try:
+        prompt_template_manager.load_all_effective_to_redis(db)
+    finally:
+        db.close()
     main_logger.info("应用启动完成，数据库表已确认就绪，请通过此地址访问: http://127.0.0.1:8000")
     yield
 

@@ -1,5 +1,6 @@
 """用户个人信息服务：处理UserProfile表的CRUD操作。"""
 
+import ast
 from typing import Optional
 from sqlalchemy.orm import Session
 
@@ -104,20 +105,37 @@ class UserProfileService:
     
     @staticmethod
     def format_profile_for_injection(profile_dict: dict) -> dict:
-        """格式化用户信息用于提示词注入（数组→文本）
-        
+        """格式化用户信息用于提示词注入（数组→中文顿号分隔文本）
+
         转换规则：["Python", "FastAPI"] → "Python、FastAPI"
+        兼容三种输入：list、字符串形式的列表（如 "['Python', 'FastAPI']"）、普通文本。
         """
-        target_skills = profile_dict.get("target_skills", [])
-        target_skills_str = "、".join(target_skills) if isinstance(target_skills, list) and target_skills else "未指定"
-        
-        weak_topics = profile_dict.get("weak_topics", [])
-        weak_topics_str = "、".join(weak_topics) if isinstance(weak_topics, list) and weak_topics else "未指定"
-        
+        def _as_text(value) -> str:
+            # 1) 已经是 list/tuple
+            if isinstance(value, (list, tuple)):
+                items = [str(x).strip() for x in value if str(x).strip()]
+                return "、".join(items) if items else "未指定"
+            # 2) 字符串
+            if isinstance(value, str):
+                text = value.strip()
+                if not text:
+                    return "未指定"
+                # 形如 "['Python', 'FastAPI']" / '["Python", "FastAPI"]'
+                if text.startswith("[") and text.endswith("]"):
+                    try:
+                        parsed = ast.literal_eval(text)
+                        if isinstance(parsed, (list, tuple)):
+                            items = [str(x).strip() for x in parsed if str(x).strip()]
+                            return "、".join(items) if items else "未指定"
+                    except (ValueError, SyntaxError):
+                        pass
+                return text
+            return "未指定"
+
         return {
-            "target_job": str(profile_dict.get("target_job", "未指定")),
-            "years_experience": str(profile_dict.get("years_experience", "未指定")),
-            "target_level": str(profile_dict.get("target_level", "未指定")),
-            "target_skills": target_skills_str,
-            "weak_topics": weak_topics_str,
+            "target_job": str(profile_dict.get("target_job") or "未指定"),
+            "years_experience": str(profile_dict.get("years_experience") or "未指定"),
+            "target_level": str(profile_dict.get("target_level") or "未指定"),
+            "target_skills": _as_text(profile_dict.get("target_skills")),
+            "weak_topics": _as_text(profile_dict.get("weak_topics")),
         }

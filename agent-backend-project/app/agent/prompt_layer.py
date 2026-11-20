@@ -114,26 +114,33 @@ def validate_user_info(user_info_dict: dict) -> dict:
         "years_experience": 64,
         "target_level": 32,
     }
-    
+    ARRAY_KEYS = {"target_skills", "weak_topics"}
+
+    def _check(text: str) -> str:
+        for keyword in FORBIDDEN_KEYWORDS:
+            if keyword.lower() in text.lower():
+                raise ValueError(f"用户信息包含禁用内容: {keyword}")
+        return text
+
     validated = {}
     for key, value in user_info_dict.items():
         if value is None:
-            validated[key] = ""
+            validated[key] = [] if key in ARRAY_KEYS else ""
             continue
-        
-        value_str = str(value)
-        
+
+        # 数组字段保持 list，逐个校验元素；不要整体 str()，
+        # 否则下游 format_profile_for_injection 的 isinstance(list) 判断失败 → "未指定"。
+        if isinstance(value, (list, tuple)):
+            validated[key] = [_check(str(item)) for item in value]
+            continue
+
+        value_str = _check(str(value))
         if key in MAX_LENGTH:
             max_len = MAX_LENGTH[key]
             if len(value_str) > max_len:
                 value_str = value_str[:max_len]
-        
-        for keyword in FORBIDDEN_KEYWORDS:
-            if keyword.lower() in value_str.lower():
-                raise ValueError(f"用户信息包含禁用内容: {keyword}")
-        
         validated[key] = value_str
-    
+
     return validated
 
 

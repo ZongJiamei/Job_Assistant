@@ -201,6 +201,11 @@ class Resource(Base):
         String(64), nullable=False, comment="文件MD5")
     storage_path: Mapped[str] = mapped_column(
         String(512), nullable=False, comment="存储路径")
+    doc_category: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        comment="文档业务分类: resume/study_material/general(仅文档类型有意义)",
+        )
     user_id: Mapped[int] = mapped_column(ForeignKey(
         "users.id"), nullable=False, comment="上传用户ID")
     expire_time: Mapped[datetime | None] = mapped_column(

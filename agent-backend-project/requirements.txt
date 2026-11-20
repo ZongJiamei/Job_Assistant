@@ -52,10 +52,18 @@ pytest-asyncio==1.2.0
 python-multipart==0.0.9
 # MinIO 对象存储 SDK
 minio==7.2.18
+# PDF 文件提取
+PyPDF2==3.0.1
+#word文档提取
+python-docx==1.1.2
+#阿里云
+dashscpe==1.23.3
+#Qdrant 向量数据库
+qdrant-client==1.13.3
 # langchain-openai 0.3.x 要求 langchain-core>=0.3.65；三者需互相兼容。
 langchain-core==0.3.84
-langchain-openai==0.3.23
-langchain-community==0.3.23
+langchain-openai==0.3.23 #`chat.completions` 工具调用
+langchain-community==0.3.23 #提供工具集
 # DuckDuckGo：langchain_community.tools.DuckDuckGoSearchRun 依赖
 duckduckgo-search==7.5.5
 
