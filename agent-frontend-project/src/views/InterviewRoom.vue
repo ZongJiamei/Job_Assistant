@@ -1,8 +1,9 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+    confirmInterview,
     createSession,
     deleteSession,
     getInterviewDetail,
@@ -15,9 +16,25 @@ import AppHeader from '@/components/layout/AppHeader.vue'
 import SideBar from '@/components/layout/SideBar.vue'
 import { useSessionStreamSender } from '@/composables/useSessionStreamSender'
 import { tabs } from '@/composables/useRoomShell'
-import type { InterviewDetail, SessionItem, SessionRecord, UiMessage } from '@/types/chat'
+import type {
+    AgentOption,
+    ChatSendPayload,
+    InterviewBackground,
+    InterviewDetail,
+    InterviewPendingConfirmationData,
+    SessionItem,
+    SessionRecord,
+    UiMessage,
+} from '@/types/chat'
 
 const SESSION_MODEL: 1 = 1
+
+const agentOptions: AgentOption[] = [
+    { label: '面试主考官智能体', value: 'interview_host' },
+    // { label: '面试评测', value: 'interview_evaluator' },
+    { label: '难点讲解', value: 'difficulty_learner' },
+    // { label: '笔记归档', value: 'note_archiver' },
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -47,6 +64,21 @@ const uiMessages = ref<UiMessage[]>([])
 const interviewDialogVisible = ref(false)
 const interviewDetail = ref<InterviewDetail | null>(null)
 const interviewLoading = ref(false)
+
+// 面试背景确认弹窗状态。
+const confirmationDialogVisible = ref(false)
+const confirmingInterview = ref(false)
+const pendingRunId = ref('')
+const pendingSessionId = ref<number | null>(null)
+const backgroundForm = reactive<InterviewBackground>({
+    target_job: '',
+    target_level: '',
+    years_experience: '',
+    target_skills: '',
+    project_experience: '',
+    weak_topics: '',
+    opening_question: '',
+})
 
 // 统一使用秒级时间戳，和后端 created_at 语义对齐。
 const nowTs = () => Math.floor(Date.now() / 1000)
@@ -88,6 +120,9 @@ const mapRecordsToUiMessages = (records: SessionRecord[]): UiMessage[] => {
             text: item.response_text || '',
             createdAt: item.created_at,
             segments: item.response_segments || [],
+            requestId: item.request_id,
+            responsePayload: item.response_payload,
+            sources: item.sources || undefined,
             status: item.status,
             interviewId: item.interview_id,
         }
@@ -255,6 +290,44 @@ const openInterviewDetail = async (interviewId: number) => {
     }
 }
 
+// 判断工作流返回值是否为“待确认面试背景”，用于安全读取 background。
+const isPendingConfirmationData = (
+    data: Record<string, unknown>,
+): data is InterviewPendingConfirmationData => {
+    return (
+        data.confirmation_required === true &&
+        typeof data.background === 'object' &&
+        data.background !== null
+    )
+}
+
+// 提交用户确认后的面试背景；确认成功后后端返回 RTC 入房参数。
+const submitInterviewConfirmation = async () => {
+    // 缺少运行信息或正在提交时直接拦截，避免重复创建面试。
+    if (!pendingRunId.value || !pendingSessionId.value || confirmingInterview.value) {
+        return
+    }
+
+    confirmingInterview.value = true
+    try {
+        const result = await confirmInterview({
+            run_id: pendingRunId.value,
+            session_id: pendingSessionId.value,
+            background: { ...backgroundForm },
+        })
+        confirmationDialogVisible.value = false
+        ElMessage.success('面试创建成功，正在进入语音面试')
+        // voice 体积较小且只在跳转后立即使用，放在 history state 中避免暴露 token 到 URL。
+        await router.push({
+            name: 'VoiceInterview',
+            query: { interview_id: String(result.interview_id) },
+            state: { voice: result.voice, openingQuestion: result.opening_question },
+        })
+    } finally {
+        confirmingInterview.value = false
+    }
+}
+
 // 附件入口占位：当前版本仅提示，后续可接上传流程。
 const handleAttach = () => {
     ElMessage.info('当前版本暂未接入附件上传')
@@ -288,10 +361,34 @@ const { sending, stopActiveStream, send } = useSessionStreamSender({
             appendDelta: (delta) => {
                 assistantMessage.text += delta
             },
-            // done 事件到达时用全文兜底覆盖，避免丢字/重字。
-            finish: (fullText) => {
+            // done 事件到达时用全文兜底覆盖，避免丢字/重字，并补充参考来源。
+            finish: (fullText, sources) => {
                 assistantMessage.text = fullText || assistantMessage.text
+                assistantMessage.sources =
+                    Array.isArray(sources) && sources.length ? sources : undefined
             },
+            applyAssistant: (patch) => {
+                Object.assign(assistantMessage, patch)
+            },
+        }
+    },
+    onTaskResult: async (result, { sessionId, pending }) => {
+        if (
+            result.target_agent === 'interview_host' &&
+            result.status === 'pending_confirmation' &&
+            isPendingConfirmationData(result.data)
+        ) {
+            pending.finish('已生成面试背景，请确认后开始面试。')
+            pendingRunId.value = result.run_id || ''
+            pendingSessionId.value = sessionId
+            Object.assign(backgroundForm, result.data.background)
+            confirmationDialogVisible.value = true
+            return true
+        }
+    },
+    syncAfterDone: async (sessionId) => {
+        if (activeSessionId.value === sessionId) {
+            await loadMessages(true)
         }
     },
     // 流结束后不做自动回刷，避免再次请求消息列表导致页面“刷新/跳动”。
@@ -299,8 +396,8 @@ const { sending, stopActiveStream, send } = useSessionStreamSender({
 })
 
 // 发送入口：复用通用流式发送 composable。
-const handleSend = async (text: string) => {
-    await send(text)
+const handleSend = async (payload: ChatSendPayload) => {
+    await send(payload)
 }
 
 // 页面初始化：先拉第一页，再尽量补齐会话列表（最多 500 条）。
@@ -333,8 +430,11 @@ onBeforeUnmount(() => {
                 :has-more="messageHasMore"
                 :loading-more="messageLoadingMore || messageLoading"
                 :disabled="sending || !activeSessionId"
+                :agent-options="agentOptions"
+                agent-storage-key="interview-room:selected-agent"
                 @load-more="loadMessages(false)"
                 @open-interview="openInterviewDetail"
+                @quiz-submitted="loadMessages(true)"
                 @send="handleSend"
                 @attach="handleAttach" />
         </div>
@@ -355,6 +455,49 @@ onBeforeUnmount(() => {
                     </p>
                 </div>
             </div>
+        </template>
+    </el-dialog>
+
+    <el-dialog
+        v-model="confirmationDialogVisible"
+        title="确认面试背景"
+        width="720px"
+        :close-on-click-modal="!confirmingInterview"
+        :close-on-press-escape="!confirmingInterview">
+        <el-form label-position="top">
+            <el-form-item label="目标岗位">
+                <el-input v-model="backgroundForm.target_job" />
+            </el-form-item>
+            <el-form-item label="目标级别">
+                <el-input v-model="backgroundForm.target_level" />
+            </el-form-item>
+            <el-form-item label="工作年限">
+                <el-input v-model="backgroundForm.years_experience" />
+            </el-form-item>
+            <el-form-item label="目标技能">
+                <el-input v-model="backgroundForm.target_skills" />
+            </el-form-item>
+            <el-form-item label="项目经验">
+                <el-input v-model="backgroundForm.project_experience" />
+            </el-form-item>
+            <el-form-item label="薄弱点">
+                <el-input v-model="backgroundForm.weak_topics" />
+            </el-form-item>
+            <el-form-item label="开场问题">
+                <el-input v-model="backgroundForm.opening_question" />
+            </el-form-item>
+        </el-form>
+
+        <template #footer>
+            <el-button :disabled="confirmingInterview" @click="confirmationDialogVisible = false">
+                取消
+            </el-button>
+            <el-button
+                type="primary"
+                :loading="confirmingInterview"
+                @click="submitInterviewConfirmation">
+                确认并开始语音面试
+            </el-button>
         </template>
     </el-dialog>
 </template>

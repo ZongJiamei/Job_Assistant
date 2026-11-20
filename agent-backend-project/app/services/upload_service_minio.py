@@ -1,9 +1,9 @@
-"""上传业务服务：按 STORAGE_BACKEND 分发到本地磁盘或 MinIO。"""
+"""MinIO 上传服务：当前运行逻辑（生产路径）。"""
 
 import hashlib
 import os
-import shutil
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core import raise_error
 from app.core.settings import settings
 from app.db.models import Resource, User
+from app.rag import  infer_doc_category
 from app.services.minio_storage_service import MinioStorageService
 
 # 图片后缀与 MIME 白名单。
@@ -76,7 +77,7 @@ SUPPORTED_UPLOAD_PURPOSES = {UPLOAD_PURPOSE_GENERAL, UPLOAD_PURPOSE_AVATAR}
 
 
 class UploadService:
-    """上传业务服务：本地磁盘 / MinIO 双后端，由配置 STORAGE_BACKEND 决定。"""
+    """上传业务服务（MinIO 版本）。"""
 
     @staticmethod
     def save_file(
@@ -85,6 +86,7 @@ class UploadService:
         file: UploadFile,
         storage_scene: int = STORAGE_SCENE_LONG,
         upload_purpose: int = UPLOAD_PURPOSE_GENERAL,
+        doc_category: str | None = None,
     ) -> tuple[Resource, bool]:
         """统一上传入口，返回 (resource, is_deduplicated)。"""
         # 1) 统一参数与文件校验，先拦截非法请求。
@@ -108,8 +110,14 @@ class UploadService:
         )
         expire_time = UploadService._build_expire_time(
             storage_scene=storage_scene)
+        # 仅文件类型解析业务分类；图片/音频留 None。前端显式传值合法则采用，否则按文件名兜底。
+        resolved_category = UploadService._resolve_doc_category(
+            resource_type=resource_type,
+            file_name=file.filename,
+            explicit=doc_category,
+        )
 
-        # 4) 代码层预查重：命中则复用资源，并把路径归一到当前存储后端。
+        # 4) 代码层预查重：命中则复用资源，只更新场景/用途/过期时间。
         existing = UploadService._get_existing_resource(
             db=db, user_id=user.id, file_hash=md5_hash)
         if existing:
@@ -120,17 +128,15 @@ class UploadService:
                 storage_scene=storage_scene,
                 upload_purpose=upload_purpose,
                 expire_time=expire_time,
-                file=file,
-                object_key=object_key,
             )
             return existing, True
 
-        # 5) 非“仅提取”场景才真正保存原文件。
+        # 5) 非“仅提取”场景才上传原文件到 MinIO。
         if storage_scene != STORAGE_SCENE_EXTRACT_ONLY:
-            UploadService._store_original_file(
+            UploadService._upload_to_minio(
                 file=file, file_size=file_size, object_key=object_key)
 
-        # 6) 落库资源元数据，形成“数据库元数据 <-> 存储文件”映射。
+        # 6) 落库资源元数据，形成“数据库元数据 <-> MinIO 对象”映射。
         resource = Resource(
             resource_type=resource_type,
             storage_scene=storage_scene,
@@ -138,6 +144,7 @@ class UploadService:
             file_name=file.filename,
             file_hash=md5_hash,
             storage_path=storage_path,
+            doc_category=resolved_category,
             user_id=user.id,
             expire_time=expire_time,
         )
@@ -153,6 +160,85 @@ class UploadService:
             db.rollback()
             existing = UploadService._get_existing_resource(
                 db=db, user_id=user.id, file_hash=md5_hash)
+            if existing:
+                return existing, True
+            raise_error(code=409, message="资源写入冲突，请重试")
+
+        db.refresh(resource)
+        return resource, False
+
+    @staticmethod
+    def save_bytes(
+        db: Session,
+        user: User,
+        file_bytes: bytes,
+        file_name: str,
+        content_type: str,
+        storage_scene: int = STORAGE_SCENE_PERMANENT,
+    ) -> tuple[Resource, bool]:
+        """把内存中的生成文件写入 MinIO 和 resources，复用上传去重规则。"""
+        if not file_bytes:
+            raise_error(code=400, message="文件内容不能为空")
+        if not file_name:
+            raise_error(code=400, message="文件名不能为空")
+
+        file_ext = Path(file_name).suffix.lower()
+        if file_ext not in ALLOWED_EXTENSIONS:
+            raise_error(code=400, message="不支持的文件类型")
+        UploadService._validate_storage_scene(storage_scene=storage_scene)
+
+        md5_hash = hashlib.md5(file_bytes).hexdigest()
+        resource_type = UploadService._resolve_resource_type(file_ext=file_ext)
+        object_key = UploadService._build_object_key(
+            user_id=user.id,
+            md5_hash=md5_hash,
+            file_ext=file_ext,
+            resource_type=resource_type,
+            storage_scene=storage_scene,
+        )
+        storage_path = UploadService._build_storage_path(
+            object_key=object_key, storage_scene=storage_scene
+        )
+        expire_time = UploadService._build_expire_time(storage_scene=storage_scene)
+
+        existing = UploadService._get_existing_resource(db=db, user_id=user.id, file_hash=md5_hash)
+        if existing:
+            return existing, True
+
+        if storage_scene != STORAGE_SCENE_EXTRACT_ONLY:
+            client = MinioStorageService.get_client()
+            try:
+                MinioStorageService.put_object(
+                    client=client,
+                    bucket_name=settings.minio_bucket,
+                    object_name=object_key,
+                    data=BytesIO(file_bytes),
+                    length=len(file_bytes),
+                    content_type=content_type or ALLOWED_EXTENSIONS[file_ext],
+                    auto_create_bucket=True,
+                )
+            except S3Error:
+                raise_error(code=500, message="MinIO 上传失败")
+            except Exception:
+                raise_error(code=500, message="对象存储服务不可用")
+
+        resource = Resource(
+            resource_type=resource_type,
+            storage_scene=storage_scene,
+            upload_purpose=UPLOAD_PURPOSE_GENERAL,
+            file_name=file_name,
+            file_hash=md5_hash,
+            storage_path=storage_path,
+            doc_category=None,
+            user_id=user.id,
+            expire_time=expire_time,
+        )
+        db.add(resource)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = UploadService._get_existing_resource(db=db, user_id=user.id, file_hash=md5_hash)
             if existing:
                 return existing, True
             raise_error(code=409, message="资源写入冲突，请重试")
@@ -203,10 +289,26 @@ class UploadService:
             raise_error(code=400, message="不支持的上传用途")
 
     @staticmethod
+    def _resolve_doc_category(
+        resource_type: int,
+        file_name: str | None,
+        explicit: str | None,
+    ) -> str | None:
+        """
+        解析业务分类：
+        - 仅文件类型（resource_type=0）参与分类；图片/音频返回 None。
+        - explicit 合法则采用；否则按文件名做中文关键字兜底推断。
+        - 非法值（如手抖传 "abc"）一律拒绝，回退到自动推断，避免脏数据入库。
+        """
+        if resource_type != RESOURCE_TYPE_FILE:
+            return None
+        return infer_doc_category(explicit=explicit)
+
+    @staticmethod
     def _build_object_key(
         user_id: int, md5_hash: str, file_ext: str, resource_type: int, storage_scene: int
     ) -> str:
-        """构建对象键（本地模式同样用它作为 uploads/ 下的相对路径）。"""
+        """构建 MinIO 对象键。"""
         # “仅提取”场景不需要真实对象键，保留虚拟路径用于追踪。
         if storage_scene == STORAGE_SCENE_EXTRACT_ONLY:
             return f"virtual/user_{user_id}/{md5_hash}{file_ext}"
@@ -222,9 +324,6 @@ class UploadService:
         """构建写入数据库的 storage_path。"""
         if storage_scene == STORAGE_SCENE_EXTRACT_ONLY:
             return object_key
-        if settings.storage_backend == "local":
-            # 相对路径，前端可用 `${baseURL}/${avatar}` 直接访问 /uploads 静态挂载。
-            return f"{settings.local_upload_dir}/{object_key}"
         return f"minio://{settings.minio_bucket}/{object_key}"
 
     @staticmethod
@@ -240,12 +339,8 @@ class UploadService:
         return None
 
     @staticmethod
-    def _store_original_file(file: UploadFile, file_size: int, object_key: str) -> None:
-        """按 STORAGE_BACKEND 把原文件写入本地磁盘或 MinIO。"""
-        if settings.storage_backend == "local":
-            UploadService._save_to_local(file=file, object_key=object_key)
-            return
-
+    def _upload_to_minio(file: UploadFile, file_size: int, object_key: str) -> None:
+        """上传文件到 MinIO，并在 bucket 不存在时自动创建。"""
         client = MinioStorageService.get_client()
         try:
             MinioStorageService.put_object(
@@ -264,24 +359,6 @@ class UploadService:
         file.file.seek(0)
 
     @staticmethod
-    def _save_to_local(file: UploadFile, object_key: str) -> None:
-        """把上传流写入本地 uploads/ 目录，供 main.py 的 /uploads 静态挂载读取。"""
-        # 以项目根目录为基准解析，避免 uvicorn 启动目录不同导致文件写错位置。
-        project_root = Path(__file__).resolve().parents[2]
-        target = project_root / settings.local_upload_dir / object_key
-        # 防止对象键里出现路径穿越。
-        if ".." in Path(object_key).parts:
-            raise_error(code=400, message="非法的文件存储路径")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            try:
-                with target.open("wb") as buffer:
-                    shutil.copyfileobj(file.file, buffer)
-            except OSError:
-                raise_error(code=500, message="无法保存上传文件")
-        file.file.seek(0)
-
-    @staticmethod
     def _get_existing_resource(db: Session, user_id: int, file_hash: str) -> Resource | None:
         """按 (user_id, file_hash) 查询已存在资源。"""
         stmt = select(Resource).where(Resource.user_id ==
@@ -296,22 +373,11 @@ class UploadService:
         storage_scene: int,
         upload_purpose: int,
         expire_time: datetime | None,
-        file: UploadFile | None = None,
-        object_key: str | None = None,
     ) -> None:
         """更新已存在资源的场景/用途/过期时间，并处理图片头像同步。"""
         resource.storage_scene = storage_scene
         resource.upload_purpose = upload_purpose
         resource.expire_time = expire_time
-
-        # 切换存储后端后命中历史记录：把路径改成当前后端格式，并确保文件确实存在。
-        if storage_scene != STORAGE_SCENE_EXTRACT_ONLY and object_key:
-            expected = UploadService._build_storage_path(object_key, storage_scene)
-            if resource.storage_path != expected:
-                if settings.storage_backend == "local" and file is not None:
-                    UploadService._save_to_local(file=file, object_key=object_key)
-                resource.storage_path = expected
-
         if resource.resource_type == RESOURCE_TYPE_IMAGE and upload_purpose == UPLOAD_PURPOSE_AVATAR:
             user.avatar = resource.storage_path
         db.commit()

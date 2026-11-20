@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import raise_error
+from app.core.logging_config import main_logger
 from app.db import User
 from app.schemas import UserCreateRequest, UserResponse, UserUpdateRequest
 from app.security import hash_password, validate_password_strength, verify_password
@@ -15,7 +16,7 @@ class UserService:
     ) -> None:
         # ... (此方法保持不变)
         stmt = select(User).where(User.username == username)
-        existing_user = db.scalar(stmt)#查询语句
+        existing_user = db.scalar(stmt)
         if existing_user and (exclude_user_id is None or existing_user.id != exclude_user_id):
             raise_error(code=409, message="用户名已被占用", detail={"username": username})
 
@@ -68,6 +69,7 @@ class UserService:
         stmt = select(User).where(User.username == username)
         user = db.scalar(stmt)
         if not user or not verify_password(password, user.password):
+            main_logger.warning("登录失败 username={}", username)
             raise_error(code=401, message="用户名或密码错误")
         return user
 

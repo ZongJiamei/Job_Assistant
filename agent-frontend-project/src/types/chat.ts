@@ -7,6 +7,100 @@ export type MessageSegment = {
   resource_id?: number
 }
 
+export type KnowledgeSource = {
+  file_name: string
+  score: number
+  chunk_index?: number
+  resource_id?: number
+  text?: string
+  text_preview?: string
+}
+
+export type AgentOption = {
+  label: string
+  value: string
+}
+
+export type ChatSendPayload = {
+  text: string
+  agentName?: string
+}
+
+export type LearningQuizOption = {
+  value: string
+  label: string
+}
+
+export type LearningQuizQuestion = {
+  id: string
+  type: 'radio' | 'checkbox' | 'textarea'
+  stem: string
+  options: LearningQuizOption[]
+  required?: boolean
+  points?: number
+}
+
+export type LearningQuiz = {
+  title?: string
+  description?: string
+  question_count?: number
+  questions: LearningQuizQuestion[]
+}
+
+export type LearningQuizPayload = {
+  type?: string
+  version?: number
+  run_id?: string
+  status?: string
+  quiz?: LearningQuiz
+}
+
+export type InterviewBackground = {
+  target_job: string
+  target_level: string
+  years_experience: string
+  target_skills: string
+  project_experience: string
+  weak_topics: string
+  opening_question: string
+}
+
+export type InterviewPendingConfirmationData = {
+  confirmation_required: boolean
+  background: InterviewBackground
+}
+
+export type ConfirmInterviewPayload = {
+  run_id: string
+  session_id: number
+  background: InterviewBackground
+}
+
+export type ConfirmInterviewResponse = {
+  interview_id: number
+  session_id: number
+  opening_question: string
+  voice: VoiceInterviewConfig
+}
+
+export type VoiceInterviewConfig = {
+  app_id: string
+  room_id: string
+  user_id: string
+  bot_id: string
+  rtc_token: string
+}
+
+export type VoiceInterviewQaItem = {
+  question: string
+  answer: string
+}
+
+export type FinishVoiceInterviewPayload = {
+  qa_object: VoiceInterviewQaItem[]
+  interview_duration: number
+}
+
 export type SessionItem = {
   id: number
   session_model: number
@@ -24,12 +118,15 @@ export type SessionListResponse = {
 
 export type SessionRecord = {
   id: number
+  request_id: string
   status: number
   interview_id?: number
   request_text: string
   response_text: string
   request_segments: MessageSegment[]
   response_segments: MessageSegment[]
+  response_payload?: Record<string, unknown> | null
+  sources?: KnowledgeSource[]
   created_at: number
 }
 
@@ -63,7 +160,12 @@ export type UiMessage = {
   text: string
   createdAt: number
   segments: MessageSegment[]
+  requestId?: string
+  responsePayload?: Record<string, unknown> | null
+  sources?: KnowledgeSource[]
   status?: number
   interviewId?: number
 }
 
+export const isKnowledgeCard = (payload?: Record<string, unknown> | null) =>
+  payload?.type === 'knowledge_card'

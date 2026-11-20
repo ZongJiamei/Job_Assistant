@@ -1,6 +1,7 @@
-"""存储通用服务：统一客户端、路径解析、上传与删除（MinIO / 本地磁盘）。"""
+"""MinIO 存储通用服务：统一客户端、路径解析、上传与删除。"""
 
-from pathlib import Path
+from datetime import timedelta
+from urllib.parse import urlparse
 
 from minio import Minio
 from minio.error import S3Error
@@ -9,7 +10,7 @@ from app.core.settings import settings
 
 
 class MinioStorageService:
-    """统一封装存储常用操作，减少业务服务重复代码。"""
+    """统一封装 MinIO 常用操作，减少业务服务重复代码。"""
 
     @staticmethod
     def get_client() -> Minio:
@@ -25,12 +26,6 @@ class MinioStorageService:
     def is_minio_storage_path(storage_path: str) -> bool:
         """判断路径是否为 minio://bucket/object_key 格式。"""
         return bool(storage_path and storage_path.startswith("minio://"))
-
-    @staticmethod
-    def is_local_storage_path(storage_path: str) -> bool:
-        """判断路径是否为本地 uploads/ 相对路径。"""
-        prefix = f"{settings.local_upload_dir}/"
-        return bool(storage_path and storage_path.startswith(prefix))
 
     @staticmethod
     def parse_storage_path(storage_path: str) -> tuple[str, str]:
@@ -71,6 +66,46 @@ class MinioStorageService:
         )
 
     @staticmethod
+    def get_presigned_url(storage_path: str, expires_seconds: int = 3600) -> str | None:
+        """
+        通过 minio:// 路径生成预签名访问 URL。
+        非 minio 路径返回 None；生成失败同样返回 None。
+
+        说明：预签名 URL 的主机名取决于签名时使用的 endpoint。
+        部署到公网后内网地址（如 minio:9000）浏览器无法访问，
+        因此当配置了 MINIO_PUBLIC_ENDPOINT 时，用该对外地址重新签名；
+        后端自身的读写仍走内网 MINIO_ENDPOINT，不依赖公网回环。
+        """
+        if not MinioStorageService.is_minio_storage_path(storage_path):
+            return None
+        try:
+            bucket_name, object_name = MinioStorageService.parse_storage_path(storage_path)
+            client = MinioStorageService.get_client()
+            public_endpoint = settings.minio_public_endpoint
+            if public_endpoint:
+                parsed = urlparse(
+                    public_endpoint if "://" in public_endpoint else f"//{public_endpoint}"
+                )
+                client = Minio(
+                    endpoint=parsed.netloc or parsed.path,
+                    access_key=settings.minio_access_key,
+                    secret_key=settings.minio_secret_key,
+                    secure=parsed.scheme == "https",
+                    # 显式指定 region，避免 presigned 时向后端发起 GetBucketLocation 网络请求
+                    # （否则会去连接对外地址，可能不可达）。MinIO 用默认的 us-east-1；
+                    # 阿里云 OSS 需填地域 ID（如 cn-hongkong），通过 MINIO_REGION 配置。
+                    region=settings.minio_region,
+                )
+            url = client.presigned_get_object(
+                bucket_name=bucket_name,
+                object_name=object_name,
+                expires=timedelta(seconds=expires_seconds),
+            )
+            return url
+        except Exception:
+            return None
+
+    @staticmethod
     def delete_object_by_storage_path(
         client: Minio, storage_path: str, ignore_not_found: bool = True
     ) -> bool:
@@ -93,27 +128,3 @@ class MinioStorageService:
                 return True
             raise
 
-    @staticmethod
-    def delete_original_file(storage_path: str, client: Minio | None = None) -> bool:
-        """
-        按 storage_path 删除原文件，兼容 MinIO 对象与本地磁盘文件。
-
-        - minio://... → 删除对象存储对象
-        - uploads/... → 删除本地文件（文件不存在也视为幂等成功）
-        - 其他格式   → 返回 False，交由调用方跳过
-        """
-        if MinioStorageService.is_minio_storage_path(storage_path):
-            client = client or MinioStorageService.get_client()
-            return MinioStorageService.delete_object_by_storage_path(
-                client=client, storage_path=storage_path, ignore_not_found=True
-            )
-
-        if MinioStorageService.is_local_storage_path(storage_path):
-            path = Path(storage_path)
-            if ".." in path.parts:
-                return False
-            if path.is_file():
-                path.unlink()
-            return True
-
-        return False

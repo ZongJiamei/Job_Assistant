@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.core.settings import settings
 from app.main import app
 
 
@@ -23,8 +24,9 @@ async def async_client() -> AsyncClient:
 
 
 @pytest.mark.anyio
-async def test_health_ready(async_client: AsyncClient) -> None:
-    """验证服务就绪检查（服务 + 数据库）。"""
+async def test_health_ready(async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """验证服务就绪检查（服务 + 数据库 + Redis）。"""
+    monkeypatch.setattr("app.main._probe_redis", lambda: "connected")
     response = await async_client.get("/health/ready")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
@@ -32,9 +34,15 @@ async def test_health_ready(async_client: AsyncClient) -> None:
 
 @pytest.mark.anyio
 async def test_docs_accessible(async_client: AsyncClient) -> None:
-    """验证接口文档可访问。"""
-    response = await async_client.get("/docs")
-    assert response.status_code == 200
+    """开发环境开放文档；生产环境关闭文档与 OpenAPI。"""
+    docs_response = await async_client.get("/docs")
+    openapi_response = await async_client.get("/openapi.json")
+    if settings.app_env == "production":
+        assert docs_response.status_code == 404
+        assert openapi_response.status_code == 404
+    else:
+        assert docs_response.status_code == 200
+        assert openapi_response.status_code == 200
 
 
 @pytest.mark.anyio

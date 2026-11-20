@@ -3,6 +3,7 @@ import LoginView from '../views/LoginView.vue'
 import InterviewRoom from '../views/InterviewRoom.vue'
 import NotebookRoom from '../views/NotebookRoom.vue'
 import StudyRoom from '../views/StudyRoom.vue'
+import VoiceInterviewPage from '../views/VoiceInterviewPage.vue'
 import { getAccessToken } from '../api/token'
 
 const router = createRouter({
@@ -23,6 +24,11 @@ const router = createRouter({
     {
       path: '/interview-room',
       component: InterviewRoom
+    },
+    {
+      path: '/voice-interview',
+      name: 'VoiceInterview',
+      component: VoiceInterviewPage
     },
     {
       path: '/notebook',

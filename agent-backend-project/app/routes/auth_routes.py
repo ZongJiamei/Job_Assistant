@@ -2,7 +2,7 @@ from typing import Annotated # 用于类型提示，表示带依赖注入的类�
 from fastapi import APIRouter, Depends, status # FastAPI核心组件：路由、依赖注入、HTTP状态码
 from sqlalchemy.orm import Session # SQLAlchemy的会话对象，用于数据库操作
 
-from app.core import common_error_responses, raise_error # 核心模块：通用错误响应、自定义错误抛出
+from app.core import StandardResponse, common_error_responses, raise_error # 核心模块：通用响应、通用错误响应、自定义错误抛出
 from app.core.rate_limit import rate_limit_dep # 限流依赖，用于防止滥用
 from app.core.settings import settings # 项目配置，如JWT密钥、过期时间等
 from app.db import User, get_db # 数据库模型：User表，以及获取数据库会话的依赖
@@ -17,7 +17,7 @@ from app.security import create_access_token, create_refresh_token, decode_token
 from app.services import UserService # 服务层：处理用户相关的业务逻辑
 
 # 创建API路由实例（不在这里设置 /auth 前缀，统一在 main.py 中挂载）
-router = APIRouter(tags=["Auth"])
+router = APIRouter()
 
 # 数据库会话依赖，Annotated用于FastAPI的依赖注入
 DBSession = Annotated[Session, Depends(get_db)]
@@ -31,25 +31,26 @@ refresh_rate_limit = rate_limit_dep(limit=30, window_seconds=60, key_prefix="aut
 
 @router.post(
     "/register",
-    response_model=UserCreateResponse, # 响应模型：用户创建成功后的信息
+    response_model=StandardResponse, # 响应模型：统一成功响应结构
     status_code=status.HTTP_201_CREATED, # 成功创建资源的状态码
     responses=common_error_responses, # 引用通用的错误响应定义
     dependencies=[Depends(register_rate_limit)], # 应用注册接口的限流依赖
 )
-def register(payload: UserCreateRequest, db: DBSession) -> UserCreateResponse:
+def register(payload: UserCreateRequest, db: DBSession) -> StandardResponse:
     """注册新用户"""
     # 直接复用用户创建逻辑，保持实现最简。
     user = UserService.create_user(db, payload)
-    return UserCreateResponse(message="注册成功", user=user)
+    data = UserCreateResponse(message="注册成功", user=user)
+    return StandardResponse(code=0, message="注册成功", data=data)
 
 
 @router.post(
     "/login",
-    response_model=TokenResponse, # 响应模型：包含访问令牌和刷新令牌
+    response_model=StandardResponse, # 响应模型：统一成功响应结构
     responses=common_error_responses, # 引用通用的错误响应定义
     dependencies=[Depends(login_rate_limit)], # 应用登录接口的限流依赖
 )
-def login(payload: LoginRequest, db: DBSession) -> TokenResponse:
+def login(payload: LoginRequest, db: DBSession) -> StandardResponse:
     """用户登录并获取JWT令牌"""
     # 验证用户凭据
     user = UserService.authenticate_user(db, payload.username, payload.password)
@@ -68,19 +69,21 @@ def login(payload: LoginRequest, db: DBSession) -> TokenResponse:
         expires_minutes=settings.jwt_refresh_expire_minutes,
     )
     # 返回令牌响应
-    return TokenResponse(
+    data = TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_in=settings.jwt_access_expire_minutes * 60,
     )
+    return StandardResponse(code=0, message="登录成功", data=data)
 
 
 @router.post(
     "/refresh",
+    response_model=StandardResponse, # 响应模型：统一成功响应结构
     responses=common_error_responses, # 引用通用的错误响应定义
     dependencies=[Depends(refresh_rate_limit)], # 应用刷新令牌接口的限流依赖
 )
-def refresh(payload: RefreshRequest, db: DBSession) -> dict:
+def refresh(payload: RefreshRequest, db: DBSession) -> StandardResponse:
     """通过刷新令牌获取新的访问令牌"""
     # 尝试解码刷新令牌
     try:
@@ -119,9 +122,10 @@ def refresh(payload: RefreshRequest, db: DBSession) -> dict:
         expires_minutes=settings.jwt_refresh_expire_minutes,
     )
     # 返回新的访问令牌和刷新令牌
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer",
-        "expires_in": settings.jwt_access_expire_minutes * 60,
-    }
+    data = TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+        expires_in=settings.jwt_access_expire_minutes * 60,
+    )
+    return StandardResponse(code=0, message="令牌刷新成功", data=data)

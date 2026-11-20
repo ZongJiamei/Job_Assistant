@@ -1,6 +1,6 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
     createSession,
@@ -14,10 +14,23 @@ import AppHeader from '@/components/layout/AppHeader.vue'
 import SideBar from '@/components/layout/SideBar.vue'
 import { useSessionStreamSender } from '@/composables/useSessionStreamSender'
 import { tabs } from '@/composables/useRoomShell'
-import type { MessageSegment, SessionItem, SessionRecord, UiMessage } from '@/types/chat'
+import type {
+    AgentOption,
+    ChatSendPayload,
+    MessageSegment,
+    SessionItem,
+    SessionRecord,
+    UiMessage,
+} from '@/types/chat'
 
 // 学习室固定会话模式 0。
 const SESSION_MODEL: 0 = 0
+
+const agentOptions: AgentOption[] = [
+    { label: '出题评测', value: 'quiz_generate_workflow' },
+    { label: '难点讲解', value: 'difficulty_learner' },
+    //{ label: '笔记归档', value: 'note_archiver' },
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -41,6 +54,9 @@ const messageLoadingMore = ref(false)
 
 // 以 sessionId 为 key 的消息缓存，支持多会话快速切换回显。
 const sessionMessages = ref<Record<string, UiMessage[]>>({})
+// 本轮出题刚返回的 run_id，仅用于自动打开一次测评弹窗。
+const pendingAutoOpenQuizRunId = ref<string | null>(null)
+provide('pendingAutoOpenQuizRunId', pendingAutoOpenQuizRunId)
 
 // 与后端时间字段保持一致：秒级时间戳。
 const nowTs = () => Math.floor(Date.now() / 1000)
@@ -85,6 +101,9 @@ const mapRecordsToUiMessages = (records: SessionRecord[]): UiMessage[] => {
             text: item.response_text || '',
             createdAt: item.created_at,
             segments: item.response_segments || [],
+            requestId: item.request_id,
+            responsePayload: item.response_payload,
+            sources: item.sources || undefined,
             status: item.status,
             interviewId: item.interview_id,
         }
@@ -263,10 +282,25 @@ const { sending, stopActiveStream, send } = useSessionStreamSender({
             appendDelta: (delta) => {
                 assistantMessage.text += delta
             },
-            // 流完成后使用服务端完整文本兜底。
-            finish: (fullText) => {
+            // 流完成后使用服务端完整文本兜底，并补充参考来源。
+            finish: (fullText, sources) => {
                 assistantMessage.text = fullText || assistantMessage.text
+                assistantMessage.sources =
+                    Array.isArray(sources) && sources.length ? sources : undefined
             },
+            applyAssistant: (patch) => {
+                Object.assign(assistantMessage, patch)
+            },
+        }
+    },
+    onTaskResult: async (result) => {
+        if (result.target_agent === 'quiz_generate_workflow' && result.data?.quiz) {
+            pendingAutoOpenQuizRunId.value = result.run_id || null
+        }
+    },
+    syncAfterDone: async (sessionId) => {
+        if (activeSessionId.value === sessionId) {
+            await loadMessages(true)
         }
     },
     // 流结束后不做自动回刷，避免再次请求消息列表导致页面“刷新/跳动”。
@@ -274,13 +308,8 @@ const { sending, stopActiveStream, send } = useSessionStreamSender({
 })
 
 // 发送入口：调用 composable 内的 send。
-const handleSend = async (text: string) => {
-    await send(text)
-}
-
-// 附件能力占位：学习室暂不接入上传流程。
-const handleAttach = () => {
-    ElMessage.info('学习室当前仅实现文本流式对话，附件上传暂未接入。')
+const handleSend = async (payload: ChatSendPayload) => {
+    await send(payload)
 }
 
 // 进入页面后预加载会话列表；循环拉取到上限以提升切换体验。
@@ -313,9 +342,11 @@ onBeforeUnmount(() => {
                 :has-more="messageHasMore"
                 :loading-more="messageLoadingMore || messageLoading"
                 :disabled="sending || !activeSessionId"
+                :agent-options="agentOptions"
+                agent-storage-key="study-room:selected-agent"
                 @load-more="loadMessages(false)"
-                @send="handleSend"
-                @attach="handleAttach" />
+                @quiz-submitted="loadMessages(true)"
+                @send="handleSend" />
         </div>
     </div>
 </template>

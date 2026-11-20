@@ -1,9 +1,14 @@
 """提示词层：统一组装 Prompt、记忆与链路上下文。
 
 功能：
-1. 原有的build_stream_chain_context - 通用链路组装
-2. 新增的build_personalized_prompt - 带用户信息注入的个性化提示词
-3. 新增的inject_user_info_to_template - 提示词动态填充
+1. build_stream_chain_context  - 通用链路组装
+2. build_personalized_prompt   - 带用户信息注入的个性化提示词
+3. inject_user_info_to_template - 提示词动态填充
+
+升级说明（0.3.x → 1.x）：
+  旧写法：用 RunnableWithMessageHistory 包装链路，通过 configurable 传 session_id 管理历史。
+  新写法：历史消息直接从 DB 加载后注入 prompt，链路本身只是 prompt | llm，更简单直接。
+  安装：pip install langchain==1.3.4 langchain-core==1.4.2 langchain-openai==1.2.2 langchain-community==0.4.2 langchain-classic==1.0.7
 """
 
 from __future__ import annotations
@@ -11,17 +16,27 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
+from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.runnables.history import RunnableWithMessageHistory
-from sqlalchemy import select
+from langchain_core.runnables import Runnable
+# [0.3.x] from langchain_core.runnables.history import RunnableWithMessageHistory
+# [0.3.x] from langchain_classic.schema.runnable.history import RunnableWithMessageHistory
 from sqlalchemy.orm import Session
 
 from app.agent.llm import get_chat_model
-from app.agent.memory import build_chat_history_from_rows, get_latest_knowledge
-from app.db.models import ChatMessage
+from app.core.logging_config import main_logger
+# from app.agent.memory import get_latest_knowledge
 from app.services.prompt_template_service import prompt_template_manager
+from app.services.memory_service import MemoryService
 from app.services.user_profile_service import UserProfileService
-from app.utils.prompt_logger import log_personalized_prompt_generated
+
+DEFAULT_SYSTEM_PROMPT = "你是一个简洁、可靠的单Agent助手。优先直接回答问题，不要包装成 JSON。"
+SESSION_HISTORY_INSTRUCTION = (
+    "history 中的消息是本会话已经发生的对话。"
+    "当用户问起刚才、上一轮、之前聊过什么、上一个问题是什么时，必须根据这些历史直接回答；"
+    "不要说自己没有记忆、无法查看对话、或每次都是全新开始。"
+    "若 history 为空，才说明这是本会话第一轮。"
+)
 
 
 def build_stream_chain_context(
@@ -32,59 +47,103 @@ def build_stream_chain_context(
     provider: str,
     request_text: str,
     system_prompt: Optional[str] = None,
-) -> tuple[RunnableWithMessageHistory, dict[str, Any]]:
+    rag_context: str = "",
+    session_model: int | None = None,
+) -> tuple[Runnable, dict[str, Any]]:
     """组装流式链路上下文，返回可执行链与输入变量。"""
-    # 1) 取最近 N 条历史消息（倒序拉取再反转，保证时间升序注入 prompt）。
-    history_limit = 10
-    history_rows = list(
-        db.scalars(
-            select(ChatMessage)
-            .where(
-                ChatMessage.user_id == user_id,
-                ChatMessage.session_id == session_id,
-                ChatMessage.id < current_message_id,
-            )
-            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-            .limit(history_limit)
-        )
+    # 1) 统一记忆入口：返回已合并的最终历史，可能来自工作记忆、短期记忆或后续长期记忆。
+    memory_context = MemoryService(db).load_context(
+        user_id=user_id,
+        session_id=session_id,
+        before_message_id=current_message_id,
+        session_model=session_model,
+        query=request_text,
     )
-    history_rows.reverse()
-    history = build_chat_history_from_rows(history_rows)
-    history_store = {str(session_id): history}
+    history_messages = memory_context["history_messages"]
+    memory_system_prompts = [
+        str(message.content).strip()
+        for message in history_messages
+        if isinstance(message, SystemMessage) and str(message.content).strip()
+    ]
+    if memory_system_prompts:
+        history_messages = [message for message in history_messages if not isinstance(message, SystemMessage)]
 
-    def get_session_history(session_id_key: str):
-        return history_store.setdefault(session_id_key, history)
+    # 教学保留：这是改造前的写法，直接在 prompt_layer.py 中查询最近 10 条历史。
+    # 缺点是“历史读取策略”和“Prompt 组装”耦合在一起，后续扩展工作记忆/长期记忆时会越来越乱。
+    # history_limit = 10
+    # history_rows = list(
+    #     db.scalars(
+    #         select(ChatMessage)
+    #         .where(
+    #             ChatMessage.user_id == user_id,
+    #             ChatMessage.session_id == session_id,
+    #             ChatMessage.id < current_message_id,
+    #         )
+    #         .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+    #         .limit(history_limit)
+    #     )
+    # )
+    # history_rows.reverse()
+    # history = build_chat_history_from_rows(history_rows)
+    # history_messages = history.messages
 
     # 2) system_prompt 为 None 时使用默认兜底提示词，确保链路始终可用。
     if system_prompt is None:
-        system_prompt = "你是一个简洁、可靠的单Agent助手。优先直接回答问题，必要时结合检索信息。"
+        system_prompt = DEFAULT_SYSTEM_PROMPT
+    if memory_system_prompts:
+        system_prompt = "\n\n".join([system_prompt, *memory_system_prompts])
+    system_prompt = "\n\n".join([system_prompt, SESSION_HISTORY_INSTRUCTION])
+    main_logger.debug(
+        "stream context session_id={} history_messages={} rag_chars={}",
+        session_id,
+        len(history_messages),
+        len(rag_context or ""),
+    )
+
+    # 转义 system_prompt 中的花括号，防止 ChatPromptTemplate 把 JSON 内容误解析为变量占位符。
+    safe_system_prompt = system_prompt.replace("{", "{{").replace("}", "}}")
+    if rag_context:
+        request_text = rag_context + "\n\n【用户问题】\n" + request_text
 
     prompt = ChatPromptTemplate.from_messages(
         [
-            ("system", system_prompt),
+            ("system", safe_system_prompt),
             MessagesPlaceholder(variable_name="history"),
             ("human", "{user_input}"),
         ]
     )
 
+    # [1.x 新写法] 历史消息直接注入 inputs，链路本身只是 prompt | llm，无需 RunnableWithMessageHistory 包装。
     chain = prompt | get_chat_model(provider=provider)
-    chain_with_memory = RunnableWithMessageHistory(
-        chain,
-        get_session_history,
-        input_messages_key="user_input",
-        history_messages_key="history",
-    )
-    # 3) search_result 实时检索补充外部知识，local_kb 作为本地知识备用。
     stream_inputs = {
+        "history": history_messages,
         "user_input": request_text,
-        "local_kb": {
-            "Python": "基础语法、循环、函数、列表字典、文件操作、异常处理",
-            "Java": "面向对象、集合、IO、多线程、Spring基础",
-            "前端": "HTML/CSS、JS DOM、Vue、Ajax、响应式布局"
-        },
-        "search_result": get_latest_knowledge(request_text),
     }
-    return chain_with_memory, stream_inputs
+
+    # [0.3.x 旧写法] RunnableWithMessageHistory 包装链路，通过 configurable 传 session_id。
+    # history_store = {str(session_id): history}
+    # def get_session_history(session_id_key: str):
+    #     return history_store.setdefault(session_id_key, history)
+    # chain = RunnableWithMessageHistory(
+    #     prompt | get_chat_model(provider=provider),
+    #     get_session_history,
+    #     input_messages_key="user_input",
+    #     history_messages_key="history",
+    # )
+    # stream_inputs = {
+    #     "user_input": request_text,
+    #     "local_kb": {...},
+    #     "search_result": get_latest_knowledge(request_text),
+    # }
+
+    # stream_inputs["local_kb"] = {
+    #     "Python": "基础语法、循环、函数、列表字典、文件操作、异常处理",
+    #     "Java": "面向对象、集合、IO、多线程、Spring基础",
+    #     "前端": "HTML/CSS、JS DOM、Vue、Ajax、响应式布局"
+    # }
+    # stream_inputs["search_result"] = get_latest_knowledge(request_text)
+
+    return chain, stream_inputs
 
 
 def inject_user_info_to_template(
@@ -114,33 +173,26 @@ def validate_user_info(user_info_dict: dict) -> dict:
         "years_experience": 64,
         "target_level": 32,
     }
-    ARRAY_KEYS = {"target_skills", "weak_topics"}
-
-    def _check(text: str) -> str:
-        for keyword in FORBIDDEN_KEYWORDS:
-            if keyword.lower() in text.lower():
-                raise ValueError(f"用户信息包含禁用内容: {keyword}")
-        return text
-
+    
     validated = {}
     for key, value in user_info_dict.items():
         if value is None:
-            validated[key] = [] if key in ARRAY_KEYS else ""
+            validated[key] = ""
             continue
-
-        # 数组字段保持 list，逐个校验元素；不要整体 str()，
-        # 否则下游 format_profile_for_injection 的 isinstance(list) 判断失败 → "未指定"。
-        if isinstance(value, (list, tuple)):
-            validated[key] = [_check(str(item)) for item in value]
-            continue
-
-        value_str = _check(str(value))
+        
+        value_str = str(value)
+        
         if key in MAX_LENGTH:
             max_len = MAX_LENGTH[key]
             if len(value_str) > max_len:
                 value_str = value_str[:max_len]
+        
+        for keyword in FORBIDDEN_KEYWORDS:
+            if keyword.lower() in value_str.lower():
+                raise ValueError(f"用户信息包含禁用内容: {keyword}")
+        
         validated[key] = value_str
-
+    
     return validated
 
 
@@ -165,9 +217,46 @@ def build_personalized_prompt(
         
         personalized_prompt = inject_user_info_to_template(full_prompt, formatted_info)
         
-        log_personalized_prompt_generated(personalized_prompt, user_id, agent_name, scene)
-        
         return personalized_prompt
         
     except Exception as e:
         raise RuntimeError(f"构建个性化提示词失败: {e}")
+
+
+def format_retrieved_chunks(chunks: list[dict]) -> str:
+    """把检索结果格式化为本轮用户问题的参考资料上下文。"""
+    if not chunks:
+        return ""
+
+    lines = ["【参考资料】"]
+    for i, chunk in enumerate(chunks, start=1):
+        lines.append(f"[来源 {i}] 文件：{chunk['file_name']}")
+        lines.append(chunk["text"])
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def build_rag_system_prompt(
+    base_prompt: Optional[str],
+    retrieved_text: str,
+) -> Optional[str]:
+    """在用户画像 prompt 后追加知识库参考资料使用规则，不直接拼接资料内容。"""
+    if not base_prompt:
+        base_prompt = DEFAULT_SYSTEM_PROMPT
+
+    if not retrieved_text:
+        return (
+            base_prompt
+            + "\n\n本次未检索到相关参考资料。"
+            + "请结合本会话对话历史回答；不要声称没有记忆或无法查看对话。"
+        )
+
+    return (
+        base_prompt
+        + "\n\n本轮用户问题前会提供【参考资料】。"
+        + "参考资料只用于补充文档事实。"
+        + "若用户在追问、指代或询问本会话刚才的内容，以对话历史为准，不要用参考资料覆盖对话记忆。"
+        + "仅当问题明确在问资料内容时，才优先基于参考资料回答。"
+        + "如果参考资料中没有相关信息，请直接告知用户而不要编造。"
+        + "若回答中引用了参考资料，请在末尾加上一句引导语，例如‘我的回答基于您提供的资料，您可以在下方查看来源’。"
+    )

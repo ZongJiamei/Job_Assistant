@@ -1,4 +1,4 @@
-import http from './http'
+import http, { type ApiResponse } from './http'
 import { getAccessToken } from './token'
 
 // 定义从 JWT 载荷中解码出的用户信息结构
@@ -51,8 +51,8 @@ export async function getMyProfile(): Promise<UserProfile | null> {
   }
 
   try {
-    const response = await http.get<UserProfile>(`/users/${userId}`)
-    return response.data
+    const { data: { data } } = await http.get<ApiResponse<UserProfile>>(`/users/${userId}`)
+    return data
   } catch (error) {
     console.error('Failed to fetch user profile:', error)
     return null

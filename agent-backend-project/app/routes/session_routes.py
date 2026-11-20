@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.core import common_error_responses
+from app.core import StandardResponse, common_error_responses
 from app.core.auth import get_current_user
+from app.core.rate_limit import rate_limit_dep
 from app.db import get_db
 from app.db.models import User
 from app.schemas import (
@@ -29,16 +30,17 @@ router = APIRouter()
 # 统一依赖别名：减少每个路由函数重复书写 Depends。
 DBSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
+stream_chat_rate_limit = rate_limit_dep(limit=20, window_seconds=60, key_prefix="chat_stream")
 
 
-@router.get("", response_model=SessionListResponse, responses=common_error_responses, summary="分页获取会话列表")
+@router.get("", response_model=StandardResponse, responses=common_error_responses, summary="分页获取会话列表")
 def list_sessions(
     db: DBSession,
     current_user: CurrentUser,
     session_model: Annotated[int, Query(ge=0, le=2, description="会话模式：0学习 1面试 2笔记")],
     page: Annotated[int, Query(ge=1, description="页码，从1开始")] = 1,
     page_size: Annotated[int, Query(ge=1, le=100, description="每页数量，1-100")] = 20,
-) -> SessionListResponse:
+) -> StandardResponse:
     """分页获取当前用户在指定会话模式下的会话列表。"""
     sessions, total, has_more = SessionService.list_sessions(
         db=db,
@@ -47,7 +49,7 @@ def list_sessions(
         page_size=page_size,
         session_model=session_model,
     )
-    return SessionListResponse(
+    data = SessionListResponse(
         page=page,
         page_size=page_size,
         total=total,
@@ -62,10 +64,11 @@ def list_sessions(
             for item in sessions
         ],
     )
+    return StandardResponse(code=0, message="会话列表获取成功", data=data)
 
 
-@router.post("", response_model=SessionCreateResponse, responses=common_error_responses, summary="创建会话")
-def create_session(payload: SessionCreateRequest, db: DBSession, current_user: CurrentUser) -> SessionCreateResponse:
+@router.post("", response_model=StandardResponse, responses=common_error_responses, summary="创建会话")
+def create_session(payload: SessionCreateRequest, db: DBSession, current_user: CurrentUser) -> StandardResponse:
     """创建会话并返回标准化会话对象。"""
     session = SessionService.create_session(
         db=db,
@@ -73,7 +76,7 @@ def create_session(payload: SessionCreateRequest, db: DBSession, current_user: C
         title=payload.title,
         session_model=payload.session_model,
     )
-    return SessionCreateResponse(
+    data = SessionCreateResponse(
         message="会话创建成功",
         session=SessionItem(
             id=session.id,
@@ -82,16 +85,17 @@ def create_session(payload: SessionCreateRequest, db: DBSession, current_user: C
             created_at=session.created_at,
         ),
     )
+    return StandardResponse(code=0, message="会话创建成功", data=data)
 
 
-@router.put("/{session_id}", response_model=SessionUpdateTitleResponse, responses=common_error_responses, summary="编辑会话标题")
+@router.put("/{session_id}", response_model=StandardResponse, responses=common_error_responses, summary="编辑会话标题")
 def update_session_title(
     session_id: Annotated[int, Path(gt=0, description="会话ID")],
     payload: SessionUpdateTitleRequest,
     db: DBSession,
     current_user: CurrentUser,
     session_model: Annotated[int, Query(ge=0, le=2, description="会话模式：0学习 1面试 2笔记")],
-) -> SessionUpdateTitleResponse:
+) -> StandardResponse:
     """更新会话标题；仅允许操作当前用户自己的会话。"""
     session = SessionService.update_session_title(
         db=db,
@@ -100,7 +104,7 @@ def update_session_title(
         title=payload.title,
         session_model=session_model,
     )
-    return SessionUpdateTitleResponse(
+    data = SessionUpdateTitleResponse(
         message="会话标题更新成功",
         session=SessionItem(
             id=session.id,
@@ -109,11 +113,12 @@ def update_session_title(
             created_at=session.created_at,
         ),
     )
+    return StandardResponse(code=0, message="会话标题更新成功", data=data)
 
 
 @router.get(
     "/{session_id}/messages",
-    response_model=ChatMessagePageResponse,
+    response_model=StandardResponse,
     response_model_exclude_none=True,
     responses=common_error_responses,
     summary="分页获取会话消息",
@@ -125,7 +130,7 @@ def get_session_messages(
     session_model: Annotated[int, Query(ge=0, le=2, description="会话模式：0学习 1面试 2笔记")],
     page: Annotated[int, Query(ge=1, description="页码，从1开始")] = 1,
     page_size: Annotated[int, Query(ge=1, le=100, description="每页数量，1-100")] = 20,
-) -> ChatMessagePageResponse:
+) -> StandardResponse:
     """分页获取会话消息（按页返回，便于前端滚动加载）。"""
     messages, has_more = ChatService.get_session_messages(
         db=db,
@@ -135,24 +140,30 @@ def get_session_messages(
         page_size=page_size,
         session_model=session_model,
     )
-    return ChatMessagePageResponse(
+    data = ChatMessagePageResponse(
         session_id=session_id,
         page=page,
         page_size=page_size,
         has_more=has_more,
         messages=messages,
     )
+    return StandardResponse(code=0, message="会话消息获取成功", data=data)
 
 
-@router.post("/{session_id}/stream-chat", responses=common_error_responses, summary="单Agent流式对话")
+@router.post(
+    "/{session_id}/stream-chat",
+    responses=common_error_responses,
+    summary="单Agent流式对话",
+    dependencies=[Depends(stream_chat_rate_limit)],
+)
 async def stream_chat(
     session_id: Annotated[int, Path(gt=0, description="会话ID")],
     payload: StreamChatRequest,
     db: DBSession,
     current_user: CurrentUser,
     session_model: Annotated[int, Query(ge=0, le=2, description="会话模式：0学习 1面试 2笔记")],
-    agent_name: Annotated[str, Query(description="智能体名称")] = "interview_host",
-    scene: Annotated[str, Query(description="业务场景")] = "interview",
+    agent_name: Annotated[str | None, Query(description="智能体名称，不传则使用通用助手")] = None,
+    scene: Annotated[str | None, Query(description="业务场景，不传则使用通用助手")] = None,
 ) -> StreamingResponse:
     """单 Agent 流式对话入口（SSE）。"""
     return StreamChatService.stream_chat(
@@ -168,13 +179,13 @@ async def stream_chat(
     )
 
 
-@router.delete("/{session_id}", response_model=DeleteSessionResponse, responses=common_error_responses, summary="删除会话")
+@router.delete("/{session_id}", response_model=StandardResponse, responses=common_error_responses, summary="删除会话")
 def delete_session(
     session_id: Annotated[int, Path(gt=0, description="会话ID")],
     db: DBSession,
     current_user: CurrentUser,
     session_model: Annotated[int, Query(ge=0, le=2, description="会话模式：0学习 1面试 2笔记")],
-) -> DeleteSessionResponse:
+) -> StandardResponse:
     """删除会话及关联数据，并返回删除统计信息。"""
     deleted_messages, deleted_interviews, deleted_resources = ChatService.delete_session(
         db=db,
@@ -182,10 +193,11 @@ def delete_session(
         session_id=session_id,
         session_model=session_model,
     )
-    return DeleteSessionResponse(
+    data = DeleteSessionResponse(
         message="会话删除成功",
         session_id=session_id,
         deleted_messages=deleted_messages,
         deleted_interviews=deleted_interviews,
         deleted_resources=deleted_resources,
     )
+    return StandardResponse(code=0, message="会话删除成功", data=data)

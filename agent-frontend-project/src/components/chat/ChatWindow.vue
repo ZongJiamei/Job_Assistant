@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import ChatInput from './ChatInput.vue'
 import MessageList from './MessageList.vue'
-import type { UiMessage } from '@/types/chat'
+import type { AgentOption, ChatSendPayload, UiMessage } from '@/types/chat'
 
 defineProps<{
   messages: UiMessage[]
   hasMore?: boolean
   loadingMore?: boolean
   disabled?: boolean
+  agentOptions?: AgentOption[]
+  agentStorageKey?: string
 }>()
 
 const emit = defineEmits<{
-  send: [text: string]
+  send: [payload: ChatSendPayload]
   attach: []
   loadMore: []
   openInterview: [interviewId: number]
+  quizSubmitted: []
 }>()
 </script>
 
@@ -26,8 +29,14 @@ const emit = defineEmits<{
       :loading-more="loadingMore"
       @load-more="emit('loadMore')"
       @open-interview="emit('openInterview', $event)"
+      @quiz-submitted="emit('quizSubmitted')"
     />
-    <ChatInput :disabled="disabled" @send="emit('send', $event)" @attach="emit('attach')" />
+    <ChatInput
+      :disabled="disabled"
+      :agent-options="agentOptions"
+      :agent-storage-key="agentStorageKey"
+      @send="emit('send', $event)"
+      @attach="emit('attach')" />
   </main>
 </template>
 

@@ -85,3 +85,56 @@ class InterviewDetailResponse(BaseModel):
     # 最后更新时间（Unix 秒）。
     updated_at: int
 
+
+class InterviewBackgroundPayload(BaseModel):
+    """前端确认弹窗展示和回传的轻量面试背景。"""
+
+    target_job: str = Field(min_length=1, max_length=128)
+    target_level: str = Field(min_length=1, max_length=32)
+    years_experience: str = Field(default="", max_length=64)
+    target_skills: str = Field(default="", max_length=500)
+    project_experience: str = Field(default="", max_length=500)
+    weak_topics: str = Field(default="", max_length=500)
+    opening_question: str = Field(min_length=1, max_length=500)
+
+
+class InterviewConfirmRequest(BaseModel):
+    """确认面试背景并创建面试的请求体。"""
+
+    run_id: str = Field(min_length=1, max_length=64)
+    session_id: int = Field(gt=0)
+    background: InterviewBackgroundPayload
+
+
+class VoiceInterviewStartResponse(BaseModel):
+    """确认面试后返回给前端的 RTC 入房参数。"""
+
+    app_id: str
+    room_id: str
+    user_id: str
+    bot_id: str
+    rtc_token: str
+
+
+class InterviewConfirmResponse(BaseModel):
+    """确认创建面试后的响应体。"""
+
+    interview_id: int
+    session_id: int
+    opening_question: str
+    voice: VoiceInterviewStartResponse
+
+
+class VoiceInterviewFinishRequest(BaseModel):
+    """结束语音面试时保存的最终文本与时长。"""
+
+    qa_object: list[dict] = Field(default_factory=list)
+    interview_duration: int = Field(default=0, ge=0)
+
+
+class VoiceInterviewFinishResponse(BaseModel):
+    """结束语音面试后的面试状态。"""
+
+    interview_id: int
+    interview_duration: int
+    status: int

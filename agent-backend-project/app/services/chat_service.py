@@ -1,11 +1,12 @@
 """聊天消息查询与会话删除服务。"""
 
+from minio.error import S3Error
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core import raise_error
 from app.core.logging_config import main_logger
-from app.db.models import ChatMessage, Interview, Resource, Session as SessionModel
+from app.db.models import ChatMessage, Interview, KnowledgeChunk, Resource, Session as SessionModel, WorkflowRun
 from app.schemas.chat_schemas import ChatMessageItem
 from app.services.minio_storage_service import MinioStorageService
 
@@ -58,19 +59,70 @@ class ChatService:
         messages = [
             ChatMessageItem(
                 id=row.id,
+                request_id=row.request_id,
                 status=row.status,
                 interview_id=row.interview_id,
                 request_text=row.request_text,
                 response_text=row.response_text,
                 request_segments=ChatService._build_segments(
-                    row.request_segments),
+                    row.request_segments, db),
                 response_segments=ChatService._build_segments(
-                    row.response_segments),
+                    row.response_segments, db),
+                response_payload=row.response_payload,
+                sources=ChatService._build_reference_sources(db, row.reference_sources),
                 created_at=row.created_at,
             )
             for row in rows
         ]
         return messages, has_more
+
+    @staticmethod
+    def _build_reference_sources(db: Session, raw_sources: list[dict] | None) -> list[dict]:
+        """根据轻量引用 {chunk_id, score} 回查知识块，拼成前端展示结构。"""
+        if not raw_sources:
+            return []
+
+        chunk_ids = [
+            int(item["chunk_id"])
+            for item in raw_sources
+            if isinstance(item, dict) and item.get("chunk_id")
+        ]
+        if not chunk_ids:
+            return raw_sources
+
+        rows = db.execute(
+            select(KnowledgeChunk, Resource.file_name)
+            .join(Resource, KnowledgeChunk.resource_id == Resource.id)
+            .where(KnowledgeChunk.id.in_(chunk_ids))
+        ).all()
+        chunk_map = {chunk.id: (chunk, file_name) for chunk, file_name in rows}
+
+        sources: list[dict] = []
+        for item in raw_sources:
+            if not isinstance(item, dict):
+                continue
+            chunk_id = item.get("chunk_id")
+            chunk_pair = chunk_map.get(chunk_id)
+            if not chunk_pair:
+                sources.append({
+                    "chunk_id": chunk_id,
+                    "score": item.get("score", 0),
+                    "file_name": "",
+                    "chunk_index": None,
+                    "text": "该参考片段已被删除",
+                })
+                continue
+
+            chunk, file_name = chunk_pair
+            sources.append({
+                "chunk_id": chunk.id,
+                "resource_id": chunk.resource_id,
+                "chunk_index": chunk.chunk_index,
+                "file_name": file_name,
+                "score": item.get("score", 0),
+                "text": chunk.text,
+            })
+        return sources
 
     @staticmethod
     def delete_session(
@@ -123,7 +175,9 @@ class ChatService:
                 ChatMessage.session_id == session_id, ChatMessage.user_id == user_id
             )
         )
-        # 删除会话消息
+        # 先删工作流记录，避免 session_id 外键拦住会话删除
+        db.execute(delete(WorkflowRun).where(WorkflowRun.session_id == session_id))
+        # 删除会话
         db.execute(
             delete(SessionModel).where(
                 SessionModel.id == session_id, SessionModel.user_id == user_id
@@ -136,13 +190,14 @@ class ChatService:
         return message_count, interview_count, deleted_resource_count
 
     @staticmethod
-    def _build_segments(raw_segments: list[dict] | None) -> list[dict]:
+    def _build_segments(raw_segments: list[dict] | None, db: Session | None = None) -> list[dict]:
         """
         仅返回附件段信息（file/image/audio），过滤无效项。
 
         注意：
         - 该函数不会拼接或改写 request_text/response_text；
         - 非 dict 项或未知 type 会被忽略。
+        - 有 resource_id 时用 MinIO 预签名地址覆盖过期 url，保证历史消息能看图。
         """
         if not raw_segments:
             return []
@@ -154,7 +209,15 @@ class ChatService:
             segment_type = str(item.get("type", "")).strip().lower()
             if segment_type not in ALLOWED_SEGMENT_TYPES:
                 continue
-            result.append(item)
+            segment = dict(item)
+            resource_id = segment.get("resource_id")
+            if db is not None and isinstance(resource_id, int) and resource_id > 0:
+                resource = db.get(Resource, resource_id)
+                if resource:
+                    presigned = MinioStorageService.get_presigned_url(resource.storage_path)
+                    if presigned:
+                        segment["url"] = presigned
+            result.append(segment)
         return result
 
     @staticmethod
@@ -193,18 +256,28 @@ class ChatService:
     @staticmethod
     def _delete_storage_objects(storage_paths: list[str]) -> int:
         """
-        删除存储文件（MinIO 对象或本地 uploads/ 文件），返回成功删除数量。
+        删除 MinIO 对象，返回成功删除数量。
 
-        说明：删除失败仅记录日志，不回滚已提交的数据库事务。
+        说明：
+        - 仅识别 minio://bucket/key 路径；
+        - 删除失败仅记录日志，不回滚已提交的数据库事务。
         """
         if not storage_paths:
             return 0
 
+        client = MinioStorageService.get_client()
         deleted = 0
         for storage_path in storage_paths:
+            if not MinioStorageService.is_minio_storage_path(storage_path):
+                continue
             try:
-                if MinioStorageService.delete_original_file(storage_path):
-                    deleted += 1
+                MinioStorageService.delete_object_by_storage_path(
+                    client=client, storage_path=storage_path, ignore_not_found=True
+                )
+                deleted += 1
+            except S3Error as exc:
+                main_logger.warning(
+                    f"删除 MinIO 对象失败: {storage_path}, error={exc}")
             except Exception as exc:
-                main_logger.warning(f"删除存储文件异常: {storage_path}, error={exc}")
+                main_logger.warning(f"删除对象存储文件异常: {storage_path}, error={exc}")
         return deleted

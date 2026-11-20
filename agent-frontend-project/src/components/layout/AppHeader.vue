@@ -23,7 +23,6 @@ const emit = defineEmits<{
 // --- 状态管理 ---
 const router = useRouter()
 const userStore = useUserStore()
-const baseURL = import.meta.env.VITE_API_BASE_URL
 
 // --- 事件处理 ---
 function handleLogout() {
@@ -39,7 +38,7 @@ function handleLogout() {
             <span class="brand__icon">
                 <el-icon><School /></el-icon>
             </span>
-            <span class="brand__name">AI面试助手</span>
+            <span class="brand__name">学面通AI</span>
         </div>
 
         <!-- 导航标签 -->
@@ -58,13 +57,7 @@ function handleLogout() {
         <div class="header-actions">
             <el-dropdown v-if="userStore.isLoggedIn">
                 <div class="user-profile">
-                    <el-avatar
-                        :size="36"
-                        :src="userStore.avatar ? `${baseURL}/${userStore.avatar}` : ''">
-                        <!-- Fallback for avatar -->
-                        <img
-                            src="https://cube.elemecdn.com/e/fd/0fc7d20532fdaf769a25683617711png.png" />
-                    </el-avatar>
+                    <el-avatar :size="36" :src="userStore.avatar || ''"> </el-avatar>
                     <span class="username">{{ userStore.username }}</span>
                 </div>
                 <template #dropdown>

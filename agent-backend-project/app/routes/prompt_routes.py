@@ -52,7 +52,7 @@ async def get_template_versions(
         )
         return StandardResponse(code=0, message="查询成功", data=response)
     except Exception as e:
-        main_logger.error(f"查询模板失败: {e}")
+        main_logger.error("查询模板失败", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"查询模板失败: {str(e)}",
@@ -76,7 +76,7 @@ async def rollback_version(
             )
         return StandardResponse(code=0, message="回滚成功")
     except Exception as e:
-        main_logger.error(f"回滚模板失败: {e}")
+        main_logger.error("回滚模板失败", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"回滚模板失败: {str(e)}",

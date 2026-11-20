@@ -1,0 +1,23 @@
+# 构建镜像时排除的文件（避免把密钥、虚拟环境、缓存和本地数据打进镜像）
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 环境变量含密钥，绝不入镜像
+.env
+.env.*
+
+logs/
+*.log
+
+# 本地缓存与前端构建产物
+data/fastembed_cache/
+frontend-dist/
+
+.git/
+.gitignore
+.idea/
+.vscode/

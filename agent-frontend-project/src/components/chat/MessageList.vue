@@ -12,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loadMore: []
   openInterview: [interviewId: number]
+  quizSubmitted: []
 }>()
 
 const listRef = ref<HTMLElement | null>(null)
@@ -76,7 +77,7 @@ watch(
         :key="message.id"
         :message="message"
         @open-interview="emit('openInterview', $event)"
-      />
+        @quiz-submitted="emit('quizSubmitted')" />
     </div>
   </section>
 </template>

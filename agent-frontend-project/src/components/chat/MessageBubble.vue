@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ChatDotRound, UserFilled } from '@element-plus/icons-vue'
+import KnowledgeCardBlock from './KnowledgeCardBlock.vue'
+import LearningQuizDialog from './LearningQuizDialog.vue'
 import MsgFile from './MsgFile.vue'
 import { renderMarkdownCached } from '@/utils/markdownUtil'
-import type { UiMessage } from '@/types/chat'
+import { isKnowledgeCard, type UiMessage } from '@/types/chat'
 
 const props = defineProps<{
     message: UiMessage
@@ -11,6 +13,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     openInterview: [interviewId: number]
+    quizSubmitted: []
 }>()
 
 const markdownHtml = computed(() => {
@@ -18,6 +21,52 @@ const markdownHtml = computed(() => {
     // cacheKey 用 message.id，避免旧消息重复解析
     return renderMarkdownCached(props.message.text, props.message.id)
 })
+
+// 直接展示后端返回的来源顺序与数量。
+const displaySources = computed(() => props.message.sources ?? [])
+const isLearningQuiz = computed(
+    () =>
+        props.message.role === 'assistant' &&
+        props.message.requestId?.includes('quiz') &&
+        !!props.message.responsePayload,
+)
+const isKnowledgeCardMessage = computed(
+    () => props.message.role === 'assistant' && isKnowledgeCard(props.message.responsePayload),
+)
+const knowledgeCardTitle = computed(() => {
+    const payload = props.message.responsePayload
+    const title = payload && typeof payload.title === 'string' ? payload.title : ''
+    return title || props.message.text || '知识卡'
+})
+const fileSegments = computed(() =>
+    isKnowledgeCardMessage.value ? [] : props.message.segments,
+)
+
+// 将 0~1 的相关度分数转换为百分比展示。
+const formatScore = (score: number) => `${Math.round(score * 100)}%`
+
+const expandedSourceKeys = ref<Set<string>>(new Set())
+
+// 为每条来源生成本组件内唯一 key，用于渲染和展开状态记录。
+const sourceViewKey = (idx: number) => `${props.message.id}-source-${idx}`
+
+// 文本较长时默认折叠，避免来源面板占用过多空间。
+const isLongText = (text?: string) => (text?.length ?? 0) > 160
+
+// 判断当前来源正文是否已展开。
+const isSourceTextExpanded = (idx: number) => expandedSourceKeys.value.has(sourceViewKey(idx))
+
+// 切换单条来源正文的展开/收起状态。
+const toggleSourceText = (idx: number) => {
+    const next = new Set(expandedSourceKeys.value)
+    const key = sourceViewKey(idx)
+    if (next.has(key)) {
+        next.delete(key)
+    } else {
+        next.add(key)
+    }
+    expandedSourceKeys.value = next
+}
 </script>
 
 <template>
@@ -32,18 +81,60 @@ const markdownHtml = computed(() => {
         <div class="message-main">
             <!-- 消息气泡 -->
             <div class="bubble" :class="`bubble--${message.role}`">
+                <!-- 知识卡：图片 + 播客音频，不再走通用附件/Markdown -->
+                <KnowledgeCardBlock
+                    v-if="isKnowledgeCardMessage"
+                    :title="knowledgeCardTitle"
+                    :segments="message.segments" />
                 <!-- AI 回复：使用 Markdown 渲染 -->
                 <div
-                    v-if="message.role === 'assistant'"
+                    v-else-if="message.role === 'assistant'"
                     class="markdown-body"
                     v-html="markdownHtml" />
                 <!-- 用户提问：纯文本显示 -->
                 <p v-else class="text">{{ message.text }}</p>
                 <!-- 附件渲染 -->
                 <MsgFile
-                    v-for="(segment, idx) in message.segments"
+                    v-for="(segment, idx) in fileSegments"
                     :key="`${message.id}-${idx}`"
                     :segment="segment" />
+                <!-- 参考知识片段：仅由 done.sources 决定是否展示 -->
+                <details
+                    v-if="message.role === 'assistant' && displaySources.length"
+                    class="source-collapse">
+                    <summary class="source-summary">
+                        参考了 {{ displaySources.length }} 个知识片段
+                    </summary>
+                    <div class="source-list">
+                        <div
+                            v-for="(source, idx) in displaySources"
+                            :key="sourceViewKey(idx)"
+                            class="source-item">
+                            <div class="source-meta">
+                                <span class="source-file">📄 {{ source.file_name }}</span>
+                                <span class="source-score"
+                                    >相关度 {{ formatScore(source.score) }}</span
+                                >
+                            </div>
+                            <p
+                                v-if="source.text"
+                                class="source-text"
+                                :class="{
+                                    'source-text--clamped':
+                                        isLongText(source.text) && !isSourceTextExpanded(idx),
+                                }">
+                                {{ source.text }}
+                            </p>
+                            <button
+                                v-if="isLongText(source.text)"
+                                type="button"
+                                class="source-toggle"
+                                @click="toggleSourceText(idx)">
+                                {{ isSourceTextExpanded(idx) ? '收起' : '展开全文' }}
+                            </button>
+                        </div>
+                    </div>
+                </details>
                 <!-- 面试记录卡片入口 -->
                 <button
                     v-if="
@@ -54,6 +145,10 @@ const markdownHtml = computed(() => {
                     @click="emit('openInterview', message.interviewId)">
                     查看面试记录详情
                 </button>
+                <LearningQuizDialog
+                    v-if="isLearningQuiz"
+                    :message="message"
+                    @submitted="emit('quizSubmitted')" />
             </div>
             <!-- 时间戳 -->
             <p class="time">
@@ -129,6 +224,74 @@ const markdownHtml = computed(() => {
     margin: 7px 0 0;
     color: #9ea6b4;
     font-size: 13px;
+}
+
+.source-collapse {
+    margin-top: 10px;
+    font-size: 14px;
+    color: #526173;
+}
+
+.source-summary {
+    cursor: pointer;
+    user-select: none;
+    color: #4385f1;
+    font-weight: 500;
+}
+
+.source-list {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px solid #d8dce4;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.source-item {
+    padding: 8px 0;
+    line-height: 1.6;
+}
+
+.source-item + .source-item {
+    border-top: 1px solid #d8dce4;
+}
+
+.source-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.source-file {
+    word-break: break-word;
+}
+
+.source-score {
+    flex-shrink: 0;
+    color: #7b8290;
+}
+
+.source-text {
+    margin: 6px 0 0;
+    color: #3f4856;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.source-text--clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.source-toggle {
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #4385f1;
+    cursor: pointer;
 }
 
 .interview-card {

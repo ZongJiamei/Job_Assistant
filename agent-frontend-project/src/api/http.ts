@@ -5,10 +5,16 @@ import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './token
 
 const baseURL = import.meta.env.VITE_API_BASE_URL
 
+export type ApiResponse<T> = {
+  code: number
+  message: string
+  data: T
+}
+
 // 业务接口实例：统一挂载鉴权头
 const api: AxiosInstance = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -17,7 +23,7 @@ const api: AxiosInstance = axios.create({
 // 刷新专用实例：避免拦截器递归
 const refreshClient = axios.create({
   baseURL,
-  timeout: 10000
+  timeout: 30000
 })
 
 let isRefreshing = false
@@ -42,7 +48,14 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const { code, message } = response.data as ApiResponse<unknown>
+    if (typeof code === 'number' && code !== 0) {
+      ElMessage.error(message || '请求失败')
+      return Promise.reject(new Error(message || '请求失败'))
+    }
+    return response
+  },
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
     const status = error.response?.status
@@ -90,10 +103,13 @@ api.interceptors.response.use(
 
     try {
       // 根据接口文档：刷新请求体字段名为 "refresh token"
-      const refreshResp = await refreshClient.post('/auth/refresh', {
+      const refreshResp = await refreshClient.post<ApiResponse<{ access_token: string; refresh_token: string; expires_in?: number }>>('/auth/refresh', {
         'refresh token': refreshToken
       })
-      const data = refreshResp.data as { access_token: string; refresh_token: string; expires_in?: number }
+      const { code, message, data } = refreshResp.data
+      if (code !== 0) {
+        throw new Error(message || 'Invalid refresh response')
+      }
       if (!data?.access_token || !data?.refresh_token) {
         throw new Error('Invalid refresh response')
       }

@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>学面通AI · 测试用例清单</title>
+    <style>
+      :root {
+        --purple-1: #5b21b6;
+        --purple-2: #7c3aed;
+        --purple-3: #a78bfa;
+        --card: rgba(255, 255, 255, 0.96);
+        --text: #1f1633;
+        --muted: #6b5b83;
+        --line: #e8dff8;
+        --danger: #e11d48;
+        --ok: #059669;
+        --shadow: 0 18px 40px rgba(76, 29, 149, 0.18);
+        --radius: 18px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        color: var(--text);
+        background: linear-gradient(160deg, #4c1d95 0%, #6d28d9 42%, #7c3aed 70%, #c4b5fd 100%);
+      }
+
+      body {
+        padding: 28px 20px 64px;
+      }
+
+      .page {
+        max-width: 1180px;
+        margin: 0 auto;
+      }
+
+      .hero {
+        color: #fff;
+        margin-bottom: 22px;
+      }
+
+      .hero h1 {
+        margin: 0 0 8px;
+        font-size: 40px;
+        letter-spacing: 0.5px;
+      }
+
+      .hero p {
+        margin: 0;
+        font-size: 18px;
+        opacity: 0.92;
+      }
+
+      .toolbar,
+      .stats,
+      .category,
+      .case-card,
+      .empty {
+        background: var(--card);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        padding: 16px 18px;
+        margin-bottom: 16px;
+      }
+
+      .save-state {
+        margin-left: auto;
+        font-size: 16px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .save-state.is-saved {
+        color: var(--ok);
+      }
+
+      .save-state.is-pending {
+        color: #b45309;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        padding: 18px;
+        margin-bottom: 22px;
+      }
+
+      .stat {
+        padding: 10px 8px;
+        text-align: center;
+        border-right: 1px solid var(--line);
+      }
+
+      .stat:last-child {
+        border-right: none;
+      }
+
+      .stat strong {
+        display: block;
+        font-size: 36px;
+        line-height: 1.1;
+        color: var(--purple-1);
+      }
+
+      .stat span {
+        font-size: 16px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .category {
+        margin-bottom: 18px;
+        overflow: hidden;
+      }
+
+      .category-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 18px;
+        cursor: pointer;
+        background: linear-gradient(90deg, #f5f0ff, #fff);
+      }
+
+      .toggle {
+        width: 36px;
+        height: 36px;
+        border: none;
+        border-radius: 10px;
+        background: #ede9fe;
+        color: var(--purple-1);
+        font-size: 20px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .category-name {
+        flex: 1;
+        min-width: 0;
+        height: 48px;
+        border: 1px solid transparent;
+        background: transparent;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--text);
+        outline: none;
+        border-radius: 10px;
+        padding: 0 10px;
+      }
+
+      .category-name:focus {
+        border-color: var(--purple-3);
+        background: #fff;
+      }
+
+      .category-meta {
+        font-size: 15px;
+        color: var(--muted);
+        white-space: nowrap;
+        font-weight: 600;
+      }
+
+      .category-body {
+        padding: 0 16px 16px;
+        display: none;
+      }
+
+      .category.is-open .category-body {
+        display: block;
+      }
+
+      .case-card {
+        margin-top: 12px;
+        padding: 14px;
+        box-shadow: 0 8px 20px rgba(76, 29, 149, 0.08);
+        border: 1px solid var(--line);
+      }
+
+      .case-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .case-row input[type='checkbox'] {
+        width: 22px;
+        height: 22px;
+        accent-color: var(--purple-2);
+        flex-shrink: 0;
+      }
+
+      .priority {
+        height: 40px;
+        border: none;
+        border-radius: 10px;
+        padding: 0 10px;
+        font-size: 16px;
+        font-weight: 800;
+        color: #fff;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .priority.P0 {
+        background: #e11d48;
+      }
+      .priority.P1 {
+        background: #f97316;
+      }
+      .priority.P2 {
+        background: #2563eb;
+      }
+      .priority.P3 {
+        background: #64748b;
+      }
+
+      .title-input,
+      .desc-input,
+      .search-input {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        font-size: 18px;
+        padding: 10px 12px;
+        outline: none;
+        color: var(--text);
+        background: #fff;
+      }
+
+      .title-input:focus,
+      .desc-input:focus,
+      .category-name:focus,
+      .search-input:focus {
+        border-color: var(--purple-2);
+        box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+      }
+
+      .title-input.is-done,
+      .desc-input.is-done {
+        text-decoration: line-through;
+        color: #9084a8;
+      }
+
+      .desc-input {
+        margin-top: 10px;
+        min-height: 72px;
+        resize: vertical;
+        font-size: 16px;
+        line-height: 1.55;
+      }
+
+      .btn {
+        border: none;
+        border-radius: 12px;
+        height: 44px;
+        padding: 0 16px;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+        color: #fff;
+      }
+
+      .btn-primary {
+        background: linear-gradient(90deg, #6d28d9, #8b5cf6);
+      }
+
+      .btn-ghost {
+        background: #ede9fe;
+        color: var(--purple-1);
+      }
+
+      .btn-danger {
+        background: #fff1f2;
+        color: var(--danger);
+      }
+
+      .btn-icon {
+        width: 44px;
+        padding: 0;
+        font-size: 20px;
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .category-actions,
+      .case-actions {
+        display: flex;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .empty {
+        padding: 48px 20px;
+        text-align: center;
+        font-size: 20px;
+        color: var(--muted);
+      }
+
+      .hint {
+        margin-top: 14px;
+        color: rgba(255, 255, 255, 0.88);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      @media (max-width: 860px) {
+        .hero h1 {
+          font-size: 30px;
+        }
+        .stats {
+          grid-template-columns: 1fr 1fr;
+        }
+        .stat {
+          border-right: none;
+        }
+        .save-state {
+          width: 100%;
+          margin-left: 0;
+        }
+        .category-head {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <h1>学面通AI 测试用例清单</h1>
+        <p>按产品功能分类执行：登录、学习室、面试间、语音面试、笔记本、上传与边界场景。</p>
+      </header>
+
+      <div class="toolbar">
+        <button class="btn btn-primary" id="addCategoryBtn" type="button">新增分类</button>
+        <button class="btn btn-primary" id="saveBtn" type="button">保存并下载数据文件</button>
+        <button class="btn btn-ghost" id="reloadBtn" type="button">从 JS 文件恢复</button>
+        <button class="btn btn-danger" id="clearBtn" type="button">清空本地缓存</button>
+        <input class="search-input" id="searchInput" type="search" placeholder="搜索标题或描述..." style="max-width: 280px" />
+        <span class="save-state" id="saveState">已就绪</span>
+      </div>
+
+      <section class="stats" id="stats">
+        <div class="stat"><strong id="statCategories">0</strong><span>分类总数</span></div>
+        <div class="stat"><strong id="statCases">0</strong><span>用例总数</span></div>
+        <div class="stat"><strong id="statDone">0</strong><span>已完成</span></div>
+        <div class="stat"><strong id="statRate">0%</strong><span>完成率</span></div>
+      </section>
+
+      <main id="list"></main>
+      <p class="hint">
+        编辑会在 2 秒后自动写入浏览器 localStorage。点击「保存并下载数据文件」会导出
+        <code>test-cases-data.js</code>，用下载文件覆盖同目录原文件即可把清单持久化到仓库。
+      </p>
+    </div>
+
+    <script src="./test-cases-data.js"></script>
+    <script>
+      const STORAGE_KEY = 'xuemiantong-test-cases-v1';
+      const SAVE_DELAY = 2000;
+      const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+
+      const listEl = document.getElementById('list');
+      const saveStateEl = document.getElementById('saveState');
+      const searchInput = document.getElementById('searchInput');
+
+      let state = { version: 1, updatedAt: new Date().toISOString(), categories: [] };
+      let idSeed = Date.now();
+      let saveTimer = null;
+      let searchKeyword = '';
+
+      function uid(prefix) {
+        idSeed += 1;
+        return prefix + '-' + idSeed.toString(36);
+      }
+
+      function clone(value) {
+        return JSON.parse(JSON.stringify(value));
+      }
+
+      function fileSeed() {
+        if (window.TEST_CASE_DATA && Array.isArray(window.TEST_CASE_DATA.categories)) {
+          return clone(window.TEST_CASE_DATA);
+        }
+        return { version: 1, updatedAt: new Date().toISOString(), categories: [] };
+      }
+
+      function normalize(data) {
+        const source = data && typeof data === 'object' ? data : fileSeed();
+        return {
+          version: Number(source.version) || 1,
+          updatedAt: source.updatedAt || new Date().toISOString(),
+          categories: Array.isArray(source.categories)
+            ? source.categories.map((category) => ({
+                id: category.id || uid('cat'),
+                name: category.name || '未命名分类',
+                collapsed: category.collapsed !== false,
+                cases: Array.isArray(category.cases)
+                  ? category.cases.map((item) => ({
+                      id: item.id || uid('tc'),
+                      title: item.title || '',
+                      description: item.description || '',
+                      priority: PRIORITIES.includes(item.priority) ? item.priority : 'P2',
+                      done: Boolean(item.done),
+                    }))
+                  : [],
+              }))
+            : [],
+        };
+      }
+
+      function setSaveState(text, className) {
+        saveStateEl.textContent = text;
+        saveStateEl.className = 'save-state' + (className ? ' ' + className : '');
+      }
+
+      function persistLocal() {
+        state.updatedAt = new Date().toISOString();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        setSaveState('已自动保存', 'is-saved');
+      }
+
+      function scheduleSave() {
+        setSaveState('将在 2 秒后保存…', 'is-pending');
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persistLocal, SAVE_DELAY);
+      }
+
+      function stats() {
+        const categories = state.categories.length;
+        const cases = state.categories.reduce((sum, category) => sum + category.cases.length, 0);
+        const done = state.categories.reduce(
+          (sum, category) => sum + category.cases.filter((item) => item.done).length,
+          0,
+        );
+        const rate = cases ? Math.round((done / cases) * 100) : 0;
+        document.getElementById('statCategories').textContent = String(categories);
+        document.getElementById('statCases').textContent = String(cases);
+        document.getElementById('statDone').textContent = String(done);
+        document.getElementById('statRate').textContent = rate + '%';
+      }
+
+      function matchesSearch(item) {
+        if (!searchKeyword) return true;
+        const hay = (item.title + ' ' + item.description).toLowerCase();
+        return hay.includes(searchKeyword);
+      }
+
+      function render() {
+        stats();
+        const scrollY = window.scrollY;
+        if (!state.categories.length) {
+          listEl.innerHTML = '<div class="empty">还没有分类，点击「新增分类」开始。</div>';
+          return;
+        }
+
+        listEl.innerHTML = '';
+        state.categories.forEach((category) => {
+          const visibleCases = category.cases.filter(matchesSearch);
+          if (searchKeyword && !visibleCases.length && !category.name.toLowerCase().includes(searchKeyword)) {
+            return;
+          }
+
+          const section = document.createElement('section');
+          section.className = 'category' + (category.collapsed ? '' : ' is-open');
+          section.dataset.id = category.id;
+
+          const doneCount = category.cases.filter((item) => item.done).length;
+          section.innerHTML =
+            '<div class="category-head">' +
+            '<button class="toggle" type="button" data-action="toggle">' +
+            (category.collapsed ? '+' : '–') +
+            '</button>' +
+            '<input class="category-name" data-action="rename" value="" />' +
+            '<span class="category-meta">' +
+            doneCount +
+            ' / ' +
+            category.cases.length +
+            '</span>' +
+            '<div class="category-actions">' +
+            '<button class="btn btn-ghost" type="button" data-action="add-case">新增用例</button>' +
+            '<button class="btn btn-danger" type="button" data-action="remove-category">删除分类</button>' +
+            '</div></div><div class="category-body"></div>';
+
+          section.querySelector('.category-name').value = category.name;
+          const body = section.querySelector('.category-body');
+          const casesToShow = searchKeyword ? visibleCases : category.cases;
+
+          if (!casesToShow.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.style.marginTop = '12px';
+            empty.style.boxShadow = 'none';
+            empty.textContent = searchKeyword ? '没有匹配的用例' : '该分类还没有用例';
+            body.appendChild(empty);
+          }
+
+          casesToShow.forEach((item) => {
+            const card = document.createElement('article');
+            card.className = 'case-card';
+            card.dataset.id = item.id;
+            card.innerHTML =
+              '<div class="case-row">' +
+              '<input type="checkbox" data-field="done" />' +
+              '<select class="priority ' +
+              item.priority +
+              '" data-field="priority">' +
+              PRIORITIES.map(function (level) {
+                return '<option value="' + level + '">' + level + '</option>';
+              }).join('') +
+              '</select>' +
+              '<input class="title-input" data-field="title" placeholder="用例标题" />' +
+              '<button class="btn btn-danger btn-icon" type="button" data-action="remove-case" title="删除用例">×</button>' +
+              '</div>' +
+              '<textarea class="desc-input" data-field="description" placeholder="操作步骤、预期结果"></textarea>';
+
+            const checkbox = card.querySelector('[data-field="done"]');
+            const priority = card.querySelector('[data-field="priority"]');
+            const title = card.querySelector('[data-field="title"]');
+            const desc = card.querySelector('[data-field="description"]');
+            checkbox.checked = item.done;
+            priority.value = item.priority;
+            title.value = item.title;
+            desc.value = item.description;
+            title.classList.toggle('is-done', item.done);
+            desc.classList.toggle('is-done', item.done);
+            body.appendChild(card);
+          });
+
+          listEl.appendChild(section);
+        });
+
+        if (!listEl.children.length) {
+          listEl.innerHTML = '<div class="empty">没有匹配的分类或用例。</div>';
+        }
+        window.scrollTo(0, scrollY);
+      }
+
+      function findCategory(id) {
+        return state.categories.find((category) => category.id === id);
+      }
+
+      listEl.addEventListener('click', (event) => {
+        const actionEl = event.target.closest('[data-action]');
+        if (!actionEl) return;
+        const section = event.target.closest('.category');
+        const category = section ? findCategory(section.dataset.id) : null;
+        const action = actionEl.dataset.action;
+
+        if (action === 'toggle' && category) {
+          category.collapsed = !category.collapsed;
+          scheduleSave();
+          render();
+          return;
+        }
+        if (action === 'add-case' && category) {
+          category.cases.push({
+            id: uid('tc'),
+            title: '新测试用例',
+            description: '请填写操作步骤和预期结果',
+            priority: 'P2',
+            done: false,
+          });
+          category.collapsed = false;
+          scheduleSave();
+          render();
+          return;
+        }
+        if (action === 'remove-category' && category) {
+          if (!confirm('确定删除分类「' + category.name + '」及其全部用例？')) return;
+          state.categories = state.categories.filter((item) => item.id !== category.id);
+          scheduleSave();
+          render();
+          return;
+        }
+        if (action === 'remove-case' && category) {
+          const card = event.target.closest('.case-card');
+          const target = category.cases.find((item) => item.id === card.dataset.id);
+          if (!target) return;
+          if (!confirm('确定删除用例「' + (target.title || '未命名') + '」？')) return;
+          category.cases = category.cases.filter((item) => item.id !== target.id);
+          scheduleSave();
+          render();
+        }
+      });
+
+      listEl.addEventListener('input', (event) => {
+        const field = event.target.dataset.field;
+        const section = event.target.closest('.category');
+        const category = section ? findCategory(section.dataset.id) : null;
+        if (!category) return;
+
+        if (event.target.dataset.action === 'rename') {
+          category.name = event.target.value;
+          scheduleSave();
+          return;
+        }
+        const card = event.target.closest('.case-card');
+        if (!card || !field) return;
+        const item = category.cases.find((entry) => entry.id === card.dataset.id);
+        if (!item) return;
+        if (field === 'title' || field === 'description') {
+          item[field] = event.target.value;
+          scheduleSave();
+        }
+      });
+
+      listEl.addEventListener('change', (event) => {
+        const field = event.target.dataset.field;
+        const section = event.target.closest('.category');
+        const category = section ? findCategory(section.dataset.id) : null;
+        const card = event.target.closest('.case-card');
+        if (!category || !card || !field) return;
+        const item = category.cases.find((entry) => entry.id === card.dataset.id);
+        if (!item) return;
+
+        if (field === 'done') {
+          item.done = event.target.checked;
+          card.querySelector('.title-input').classList.toggle('is-done', item.done);
+          card.querySelector('.desc-input').classList.toggle('is-done', item.done);
+          const doneCount = category.cases.filter((entry) => entry.done).length;
+          section.querySelector('.category-meta').textContent = doneCount + ' / ' + category.cases.length;
+          stats();
+          scheduleSave();
+        }
+        if (field === 'priority') {
+          item.priority = event.target.value;
+          event.target.className = 'priority ' + item.priority;
+          scheduleSave();
+        }
+      });
+
+      function downloadDataFile() {
+        persistLocal();
+        const payload =
+          '/**\n * 学面通AI 用户测试用例数据\n * 用本下载文件覆盖 test-cases-data.js 即可持久化最新清单。\n */\nwindow.TEST_CASE_DATA = ' +
+          JSON.stringify(state, null, 2) +
+          ';\n';
+        const blob = new Blob([payload], { type: 'text/javascript;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'test-cases-data.js';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setSaveState('已下载 test-cases-data.js', 'is-saved');
+      }
+
+      document.getElementById('addCategoryBtn').addEventListener('click', () => {
+        state.categories.push({
+          id: uid('cat'),
+          name: '新分类',
+          collapsed: true,
+          cases: [],
+        });
+        scheduleSave();
+        render();
+      });
+
+      document.getElementById('saveBtn').addEventListener('click', downloadDataFile);
+
+      document.getElementById('reloadBtn').addEventListener('click', () => {
+        if (!confirm('将丢弃本地未导出的修改，并从 test-cases-data.js 重新加载？')) return;
+        clearTimeout(saveTimer);
+        localStorage.removeItem(STORAGE_KEY);
+        state = normalize(fileSeed());
+        persistLocal();
+        render();
+        setSaveState('已从 JS 文件恢复', 'is-saved');
+      });
+
+      document.getElementById('clearBtn').addEventListener('click', () => {
+        if (!confirm('确定清空浏览器本地缓存？页面将回到 JS 文件中的初始清单。')) return;
+        clearTimeout(saveTimer);
+        localStorage.removeItem(STORAGE_KEY);
+        state = normalize(fileSeed());
+        render();
+        setSaveState('已清空本地缓存', 'is-saved');
+      });
+
+      searchInput.addEventListener('input', () => {
+        searchKeyword = searchInput.value.trim().toLowerCase();
+        render();
+      });
+
+      (function init() {
+        const cached = localStorage.getItem(STORAGE_KEY);
+        if (cached) {
+          try {
+            state = normalize(JSON.parse(cached));
+            setSaveState('已加载本地缓存', 'is-saved');
+          } catch (error) {
+            state = normalize(fileSeed());
+            setSaveState('本地缓存损坏，已使用 JS 文件', 'is-pending');
+          }
+        } else {
+          state = normalize(fileSeed());
+          persistLocal();
+        }
+        state.categories.forEach((category) => {
+          category.collapsed = true;
+        });
+        render();
+      })();
+    </script>
+  </body>
+</html>

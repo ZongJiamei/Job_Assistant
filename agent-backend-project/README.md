@@ -56,7 +56,7 @@ MINIO_SECURE=false
 ```
 
 
-## 4) 启动服务（自动建表）
+## 4) 启动服务
 
 ```bash
 uvicorn app.main:app --reload
@@ -75,7 +75,8 @@ alembic upgrade head
 模型修改后一键同步：
 
 ```bash
-alembic revision --autogenerate -m "update user table"
+# 1) 改模型前：确认本地数据
+alembic revision --autogenerate -m "对本次变更的精确描述"
 alembic upgrade head
 ```
 
@@ -86,6 +87,76 @@ alembic upgrade head
 - `app/services/`: 业务逻辑层
 - `app/db/`: SQLAlchemy 数据层
 - `alembic/`: 迁移脚本
+
+
+
+
+### 项目文件结构总览
+
+```text
+agent-backend-project/
+├── app/                              # 应用主目录
+│   ├── agent/                        # 智能体层：模型工厂 / 记忆 / 提示词组装
+│   │   ├── llm.py                    # ChatModel 工厂（DeepSeek 等 provider）
+│   │   ├── memory.py                 # 历史记忆构建 + 外部检索补充
+│   │   └── prompt_layer.py           # Prompt 拼装与个性化注入
+│   ├── core/                         # 核心基础设施
+│   │   ├── auth.py                   # 鉴权依赖（Bearer Token）
+│   │   ├── exception_handlers.py     # 全局异常处理
+│   │   ├── exceptions.py             # 业务异常定义
+│   │   ├── logging_config.py         # 日志配置
+│   │   ├── rate_limit.py             # 限流
+│   │   ├── response_models.py        # 统一响应模型
+│   │   └── settings.py               # 环境变量与配置加载
+│   ├── db/                           # 数据层
+│   │   ├── base.py                   # SQLAlchemy Base
+│   │   ├── database.py               # 引擎/Session 工厂
+│   │   └── models.py                 # ORM 模型（User/Session/ChatMessage 等）
+│   ├── rag/                          # RAG 文件入库与检索
+│   │   └── core.py                   # 解析→清洗→分块→向量化→写 Qdrant
+│   ├── routes/                       # API 路由层
+│   │   ├── auth_routes.py            # 登录/注册
+│   │   ├── interview_routes.py       # 面试相关
+│   │   ├── prompt_routes.py          # 提示词模板管理
+│   │   ├── session_routes.py         # 会话
+│   │   ├── upload_routes.py          # 文件上传
+│   │   └── user_routes.py            # 用户
+│   ├── schemas/                      # Pydantic v2 请求/响应模型
+│   │   ├── auth_schemas.py
+│   │   ├── chat_schemas.py
+│   │   ├── prompt_schemas.py
+│   │   ├── session_schemas.py
+│   │   ├── upload_schemas.py
+│   │   └── user_schemas.py
+│   ├── services/                     # 业务逻辑层
+│   │   ├── chat_service.py           # 普通聊天
+│   │   ├── stream_chat_service.py    # 流式聊天（SSE）
+│   │   ├── session_service.py        # 会话管理
+│   │   ├── prompt_template_service.py# 提示词模板（带 Redis 缓存）
+│   │   ├── rag_service.py            # RAG 摄入入口
+│   │   ├── minio_storage_service.py  # MinIO 客户端封装
+│   │   ├── upload_service_minio.py   # 上传业务（生产路径）
+│   │   ├── resource_cleanup_service.py# 过期资源清理
+│   │   ├── user_service.py           # 用户业务
+│   │   └── user_profile_service.py   # 用户画像 CRUD
+│   ├── utils/
+│   │   └── prompt_logger.py          # 提示词专用日志
+│   ├── main.py                       # FastAPI 应用入口
+│   └── security.py                   # 密码哈希 / Token
+├── scripts/                          # 运维/一次性脚本
+│   ├── insert_sample_records.py      # 插入示例数据
+│   └── run_expired_resource_cleanup.py# 过期资源定时清理
+├── tests/
+│   └── test_smoke.py                 # 冒烟测试
+├── uploads/                          # 本地上传目录（兼容旧逻辑）
+├── alembic.ini                       # Alembic 配置
+├── env.example                       # 环境变量模板
+├── requirements.txt                  # Python 依赖
+├── prompt.md                         # 设计/提示词笔记
+└── README.md                         # 项目说明
+```
+
+> 说明：`app/services/upload_service.py`（教学版旧逻辑）不在结构图中列出，实际运行以 `upload_service_minio.py` 为准。
 
 ## 文件资源上传管理
 

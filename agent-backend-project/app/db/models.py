@@ -3,7 +3,7 @@
 import time
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, JSON, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, JSON, String, UniqueConstraint, func
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -74,6 +74,22 @@ class UserProfile(Base):
         JSON, nullable=True, 
         comment="薄弱点 JSON数组")
     
+    learning_goal: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        comment="当前学习目标，如'准备中级后端面试'")
+    
+    learning_style: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        comment="学习偏好，如'喜欢案例驱动'")
+    
+    interview_focus: Mapped[list[str] | None] = mapped_column(
+        JSON, nullable=True,
+        comment="面试重点 JSON数组")
+    
+    long_term_summary: Mapped[str | None] = mapped_column(
+        String(500), nullable=True,
+        comment="长期画像摘要，用于 Prompt 展示")
+    
     created_at: Mapped[int] = mapped_column(
         BigInteger, nullable=False, 
         default=_unix_ts,
@@ -142,6 +158,10 @@ class ChatMessage(Base):
     # 仅存附件段信息（file/image/audio），不存聊天正文文本。
     response_segments: Mapped[list[dict] | None] = mapped_column(
         JSON, nullable=True, comment="模型响应附件段 JSON")
+    response_payload: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, comment="模型响应结构化载荷 JSON")
+    reference_sources: Mapped[list[dict] | None] = mapped_column(
+        JSON, nullable=True, comment="本次回答引用的知识片段来源")
     # 消息状态：0=常规聊天；1=面试转写入口消息。
     status: Mapped[int] = mapped_column(
         nullable=False,
@@ -171,6 +191,8 @@ class Resource(Base):
     __tablename__ = "resources"
     __table_args__ = (
         UniqueConstraint("file_hash", "user_id", name="uk_file_hash_user_id"),
+        # 业务分类查询索引：用于 list 用户的简历 / 学习资料等。
+        Index("idx_user_id_doc_category", "user_id", "doc_category"),
         {"comment": "资源治理总表（单表方案）"},
     )
 
@@ -204,8 +226,8 @@ class Resource(Base):
     doc_category: Mapped[str | None] = mapped_column(
         String(32),
         nullable=True,
-        comment="文档业务分类: resume/study_material/general(仅文档类型有意义)",
-        )
+        comment="文档业务分类：resume/study_material/general（仅文件类型有意义）",
+    )
     user_id: Mapped[int] = mapped_column(ForeignKey(
         "users.id"), nullable=False, comment="上传用户ID")
     expire_time: Mapped[datetime | None] = mapped_column(
@@ -215,6 +237,44 @@ class Resource(Base):
         nullable=False,
         server_default=func.current_timestamp(),
         comment="创建时间",
+    )
+
+
+class KnowledgeChunk(Base):
+    """知识库片段表：存每个文本切片的原文与顺序，作为 Qdrant 的数据源。"""
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        Index("idx_resource_id", "resource_id"),
+        Index("idx_vector_id", "vector_id"),
+        {"comment": "知识库片段表：Qdrant 向量库的权威原文存储"},
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True, comment="主键")
+    resource_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("resources.id"),
+        nullable=False,
+        comment="关联资源 FK（resources.id）",
+    )
+    chunk_index: Mapped[int] = mapped_column(
+        nullable=False, comment="片段顺序编号，从 0 开始")
+    text: Mapped[str] = mapped_column(
+        MEDIUMTEXT, nullable=False, comment="片段原文（权威来源）")
+    char_count: Mapped[int] = mapped_column(
+        nullable=False, comment="片段字符数")
+    vector_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        unique=True,
+        comment="对应 Qdrant Point 的 UUID（双向关联键）",
+    )
+    created_at: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=_unix_ts,
+        comment="创建时间 Unix 秒",
     )
 
 
@@ -253,6 +313,12 @@ class Interview(Base):
         nullable=False,
         comment="一问一答 JSON",
     )
+    # 保存用户确认背景后重新生成的面试主考官提示词，供语音面试间按 interview_id 读取。
+    interview_host_prompt: Mapped[str | None] = mapped_column(
+        MEDIUMTEXT,
+        nullable=True,
+        comment="面试主考官提示词",
+    )
     interview_duration: Mapped[int] = mapped_column(
         default=0,
         server_default="0",
@@ -278,6 +344,64 @@ class Interview(Base):
         onupdate=_unix_ts,
         comment="最后更新 Unix 秒",
     )
+
+
+class WorkflowRun(Base):
+    """工作流运行记录：保存跨请求执行的图状态。"""
+
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        Index("idx_user_workflow_status", "user_id", "workflow_type", "status"),
+        Index("idx_session_workflow", "session_id", "workflow_type"),
+        {"comment": "工作流运行记录表"},
+    )
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True, autoincrement=True, comment="主键")
+    run_id: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, nullable=False, comment="工作流运行ID")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), index=True, nullable=False, comment="用户 FK")
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("sessions.id"), index=True, nullable=False, comment="会话 FK")
+    workflow_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, comment="工作流类型，如 learning_quiz")
+    status: Mapped[str] = mapped_column(
+        String(32), index=True, nullable=False, comment="运行状态")
+    state_json: Mapped[dict] = mapped_column(
+        JSON, nullable=False, comment="可恢复的工作流状态 JSON")
+    error_message: Mapped[str | None] = mapped_column(
+        String(500), nullable=True, comment="失败原因")
+    created_at: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=_unix_ts, comment="创建时间 Unix 秒")
+    updated_at: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=_unix_ts, onupdate=_unix_ts, comment="更新时间 Unix 秒")
+    completed_at: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, comment="完成时间 Unix 秒")
+
+
+class Note(Base):
+    """笔记表：保存智能体生成的 Markdown 笔记。"""
+
+    __tablename__ = "notes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_run_id", name="uk_note_source"),
+        Index("idx_user_note_type", "user_id", "note_type"),
+        {"comment": "笔记表"},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True, comment="主键")
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False, comment="用户 FK")
+    session_id: Mapped[int | None] = mapped_column(index=True, nullable=True, comment="来源会话ID")
+    source_run_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True, comment="来源工作流运行ID")
+    note_type: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="笔记类型")
+    title: Mapped[str] = mapped_column(String(255), nullable=False, comment="笔记标题")
+    content: Mapped[str] = mapped_column(MEDIUMTEXT, nullable=False, comment="Markdown 正文")
+    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, comment="知识点标签 JSON数组")
+    metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True, comment="扩展元数据 JSON")
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=_unix_ts, comment="创建时间 Unix 秒")
+    updated_at: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=_unix_ts, onupdate=_unix_ts, comment="更新时间 Unix 秒")
 
 
 class PromptTemplate(Base):
@@ -324,4 +448,3 @@ class PromptTemplate(Base):
         default=_unix_ts,
         comment="创建时间 Unix 秒",
     )
-

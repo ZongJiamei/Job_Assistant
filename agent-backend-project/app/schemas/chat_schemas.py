@@ -1,4 +1,4 @@
-﻿"""聊天相关 Schema：消息、分页、删除会话、流式请求。"""
+"""聊天相关 Schema：消息、分页、删除会话、流式请求。"""
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,16 +15,30 @@ class MessageSegment(BaseModel):
     resource_id: int | None = Field(default=None, description="资源ID")
 
 
+class KnowledgeSource(BaseModel):
+    """AI 回答引用的知识库片段来源。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    chunk_index: int | None = None
+    file_name: str = ""
+    score: float = 0
+    text: str | None = None
+
+
 class ChatMessageItem(BaseModel):
     """会话消息行（含用户问句与助手回复）。"""
 
     id: int  # chat_messages 主键
+    request_id: str  # 请求唯一标识
     status: int  # 消息状态（与数据库状态码保持一致）
     interview_id: int | None = None  # 关联面试记录ID（无则为空）
     request_text: str  # 用户输入文本
     response_text: str  # 助手输出文本（流式完成后为最终全文）
     request_segments: list[MessageSegment] = Field(default_factory=list)  # 用户侧附件片段
     response_segments: list[MessageSegment] = Field(default_factory=list)  # 助手侧附件片段
+    response_payload: dict | None = None  # 结构化响应载荷（如刷题表单、批改结果）
+    sources: list[KnowledgeSource] = Field(default_factory=list)  # 本次回答引用来源
     created_at: int  # 创建时间戳（秒）
 
 

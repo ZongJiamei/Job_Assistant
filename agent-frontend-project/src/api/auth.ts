@@ -1,4 +1,4 @@
-import api from './http'
+import api, { type ApiResponse } from './http'
 
 export type LoginRequest = {
   username: string
@@ -19,12 +19,12 @@ export type TokenResponse = {
 
 // 登录
 export async function login(payload: LoginRequest) {
-  const { data } = await api.post<TokenResponse>('/auth/login', payload)
+  const { data: { data } } = await api.post<ApiResponse<TokenResponse>>('/auth/login', payload)
   return data
 }
 
 // 注册
 export async function register(payload: RegisterRequest) {
-  const { data } = await api.post('/auth/register', payload)
+  const { data: { data } } = await api.post<ApiResponse<unknown>>('/auth/register', payload)
   return data
 }

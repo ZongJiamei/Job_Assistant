@@ -3,10 +3,9 @@ __pycache__/
 *.pyc
 .env
 .env.*
-.env.development
-.env.production
-.env.testing
 logs/
 *.log
-alembic
-     
+data/fastembed_cache/
+
+# 部署相关：前端构建产物不入库
+frontend-dist/

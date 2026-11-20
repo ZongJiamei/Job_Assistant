@@ -1,8 +1,10 @@
 import sys
 from pathlib import Path
+
 from loguru import logger
 
 from app.core.settings import settings
+
 
 def _default_log_levels_by_env(app_env: str) -> tuple[str, str, str]:
     # 开发环境仅保留 "DEBUG(调试)", "WARNING(警告)", "ERROR(错误)"

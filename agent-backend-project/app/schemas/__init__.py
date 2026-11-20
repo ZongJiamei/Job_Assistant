@@ -5,6 +5,7 @@ from .chat_schemas import (
     ChatMessageItem,
     ChatMessagePageResponse,
     DeleteSessionResponse,
+    KnowledgeSource,
     MessageSegment,
     StreamChatRequest,
 )
@@ -14,7 +15,13 @@ from .prompt_schemas import (
     RollbackPromptRequest,
 )
 from .session_schemas import (
+    InterviewBackgroundPayload,
+    InterviewConfirmRequest,
+    InterviewConfirmResponse,
     InterviewDetailResponse,
+    VoiceInterviewFinishRequest,
+    VoiceInterviewFinishResponse,
+    VoiceInterviewStartResponse,
     SessionCreateRequest,
     SessionCreateResponse,
     SessionItem,
@@ -22,6 +29,23 @@ from .session_schemas import (
     SessionUpdateTitleRequest,
     SessionUpdateTitleResponse,
 )
+from .learning_workflow_schemas import (
+    LearningWorkflowDetailResponse,
+    LearningWorkflowStartRequest,
+    LearningWorkflowStartResponse,
+    LearningWorkflowSubmitRequest,
+    LearningWorkflowSubmitResponse,
+)
+from .note_schemas import (
+    NoteCreateRequest,
+    NoteDeleteResponse,
+    NoteDetailResponse,
+    NoteItem,
+    NoteListItem,
+    NoteListResponse,
+    NoteUpdateRequest,
+)
+from .orchestrator_schemas import AgentTaskStartRequest, AgentTaskStartResponse
 from .upload_schemas import UploadResponse
 from .user_schemas import (
     UserCreateRequest,
@@ -38,6 +62,7 @@ __all__ = [
     "RefreshRequest",
     "TokenResponse",
     "MessageSegment",
+    "KnowledgeSource",
     "ChatMessageItem",
     "ChatMessagePageResponse",
     "DeleteSessionResponse",
@@ -51,7 +76,27 @@ __all__ = [
     "SessionUpdateTitleResponse",
     "SessionItem",
     "SessionListResponse",
+    "InterviewBackgroundPayload",
+    "InterviewConfirmRequest",
+    "InterviewConfirmResponse",
     "InterviewDetailResponse",
+    "VoiceInterviewStartResponse",
+    "VoiceInterviewFinishRequest",
+    "VoiceInterviewFinishResponse",
+    "LearningWorkflowDetailResponse",
+    "LearningWorkflowStartRequest",
+    "LearningWorkflowStartResponse",
+    "LearningWorkflowSubmitRequest",
+    "LearningWorkflowSubmitResponse",
+    "NoteCreateRequest",
+    "NoteDeleteResponse",
+    "NoteDetailResponse",
+    "NoteItem",
+    "NoteListItem",
+    "NoteListResponse",
+    "NoteUpdateRequest",
+    "AgentTaskStartRequest",
+    "AgentTaskStartResponse",
     "UploadResponse",
     "UserCreateRequest",
     "UserCreateResponse",

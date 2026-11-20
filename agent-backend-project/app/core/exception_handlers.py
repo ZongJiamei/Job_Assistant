@@ -66,8 +66,15 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppException)
     async def handle_app_exception(request: Request, exc: AppException) -> JSONResponse:
-        # 统一处理业务层通过 raise_error 抛出的异常。
-        main_logger.error("捕获到业务异常: 错误信息: {}, 详情: {}", exc.message, exc.detail, exc_info=True) # 记录异常
+        # 4xx 由业务点按需记录（登录失败、限流）；这里只打真正的服务端故障。
+        if exc.code >= 500:
+            main_logger.error(
+                "业务异常 code={} message={} path={}",
+                exc.code,
+                exc.message,
+                request.url.path,
+                exc_info=True,
+            )
         detail = _build_detail(request, exc.detail)
         return _json_error_response(
             code=exc.code,
@@ -77,8 +84,6 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_exception(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # 处理请求参数校验失败：统一错误码并输出中文字段错误信息。
-        main_logger.error("捕获到请求参数校验异常: 错误详情: {}", exc.errors(), exc_info=True) # 记录异常
         detail = _build_detail(request, {"errors": _build_validation_errors(exc)})
         return _json_error_response(
             code=422,
@@ -88,8 +93,8 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def handle_http_exception(request: Request, exc: HTTPException) -> JSONResponse:
-        # 兜底处理 FastAPI 原生 HTTPException，保证响应结构与业务异常一致。
-        main_logger.error("捕获到HTTP异常: 错误详情: {}", exc.detail, exc_info=True) # 记录异常
+        if exc.status_code >= 500:
+            main_logger.error("HTTP异常 code={} path={}", exc.status_code, request.url.path, exc_info=True)
         detail = _build_detail(request, exc.detail)
         return _json_error_response(
             code=exc.status_code,
