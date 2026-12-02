@@ -78,7 +78,7 @@ JSON 格式必须如下：
 def _build_dynamic_quiz_prompt(state: LearningWorkflowState, db: Any = None) -> str:
     template = _get_template_prompt(db, "quiz_generate_workflow")
     if not template:
-        return _build_quiz_prompt(state)
+        return _build_quiz_prompt(state)#拼接生成题目的提示词
     question_count = _state_get(state, "question_count") or "用户未指定时默认 5 题"
     return _render_prompt_template(
         template,
@@ -171,7 +171,7 @@ def create_generate_quiz_node(llm=None, db: Any = None):
         questions = [
             item
             for item in ensure_list(data.get("questions"))
-            if isinstance(item, dict) and _is_valid_question(item)
+            if isinstance(item, dict) and _is_valid_question(item)#过滤无效题目
         ]
         quiz = {
             "title": str(data.get("title") or "学习练习"),
@@ -179,7 +179,7 @@ def create_generate_quiz_node(llm=None, db: Any = None):
             "question_count": len(questions),
             "questions": questions,
         }
-        return {"quiz": quiz, "status": "waiting_answer"}
+        return {"quiz": quiz, "status": "waiting_answer"}#返回题目和等待用户回答状态
 
     return node
 

@@ -69,7 +69,7 @@ class ChatService:
                 response_segments=ChatService._build_segments(
                     row.response_segments, db),
                 response_payload=row.response_payload,
-                sources=ChatService._build_reference_sources(db, row.reference_sources),
+                sources=ChatService._build_reference_sources(db, row.reference_sources),#获取参考片段详情
                 created_at=row.created_at,
             )
             for row in rows
@@ -101,7 +101,7 @@ class ChatService:
         for item in raw_sources:
             if not isinstance(item, dict):
                 continue
-            chunk_id = item.get("chunk_id")
+            chunk_id = item.get("chunk_id")# 从引用中提取 chunk块ID
             chunk_pair = chunk_map.get(chunk_id)
             if not chunk_pair:
                 sources.append({

@@ -75,7 +75,7 @@ class LongTermMemory:
         """判断本轮是否需要读取长期画像：明确个性化诉求优先，其次使用轻量语义分类。"""
         if LongTermMemory._looks_like_profile_read(query):
             return True
-
+        #意图识别
         result = classify_intent(query, READ_EXAMPLES, threshold=0.55, default_label="chat")
         return result.label == "read_profile"
 

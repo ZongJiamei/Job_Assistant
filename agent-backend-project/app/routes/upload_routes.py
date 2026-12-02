@@ -59,7 +59,7 @@ def upload_file(
     # 文档类型直接摄入向量库，图片和音频跳过。
     if resource.resource_type == RESOURCE_TYPE_FILE:
         file.file.seek(0) # 将文件指针重置到开头0
-        RagService.ingest_from_bytes(
+        RagService.ingest_from_bytes(#传入文件内容
             db=db,
             file_bytes=file.file.read(),
             file_name=file.filename,

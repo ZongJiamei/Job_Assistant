@@ -24,7 +24,7 @@ class RetryExecutor:
         *,
         state: dict[str, Any],
         node_name: str,
-        operation: Callable[[], T],
+        operation: Callable[[], T],#需要重试的业务逻辑
         retry_operation: Callable[[], T] | None = None,
         policy: RetryPolicy | None = None,
     ) -> T:

@@ -6,16 +6,15 @@ from typing import Optional
 import redis
 from sqlalchemy.orm import Session
 
-from app.core.logging_config import main_logger
 from app.core.settings import settings
 from app.db.models import PromptTemplate
+from app.utils.prompt_logger import log_redis_status
 
 
-AGENT_CONFIG = {
+AGENT_CONFIG = {#7个智能体
     "flow_controller": {"scene": "workflow", "name": "流程总控Agent"},
     "resume_parser": {"scene": "resume", "name": "资料&简历解析Agent"},
     "quiz_generate_workflow": {"scene": "quiz", "name": "出题题库Agent"},
-    "learning_evaluator": {"scene": "quiz_evaluation", "name": "学习测评评分Agent"},
     "interview_host": {"scene": "interview", "name": "面试主考官Agent"},
     "interview_evaluator": {"scene": "evaluation", "name": "面试评测Agent"},
     "difficulty_learner": {"scene": "study", "name": "难点学习Agent"},
@@ -38,7 +37,6 @@ class PromptTemplateManager:
                 db=settings.redis_db,
                 password=settings.redis_password,
                 decode_responses=True,
-                protocol=2,
             )
             self.redis_client.ping()
         except Exception as e:
@@ -46,8 +44,7 @@ class PromptTemplateManager:
             self.redis_client = None
             self.use_redis = False
         
-        if not self.use_redis:
-            main_logger.warning("提示词缓存 Redis 不可用，已降级为数据库查询：{}", error_msg)
+        log_redis_status(self.use_redis, error_msg)
         self.templates_key = "prompt:templates:active"
 
     def get_next_version(self, db: Session, agent_name: str, scene: str) -> int:
@@ -78,7 +75,7 @@ class PromptTemplateManager:
             pipe = self.redis_client.pipeline()
             pipe.delete(self.templates_key)
 
-            for template in templates:
+            for template in templates:#得到所有生效的提示词
                 field = f"{template.agent_name}:{template.scene}" if template.agent_name else f"__common__:{template.scene}"
                 value = json.dumps(
                     {
@@ -94,7 +91,7 @@ class PromptTemplateManager:
                     },
                     ensure_ascii=False,
                 )
-                pipe.hset(self.templates_key, field, value)
+                pipe.hset(self.templates_key, field, value)#设置哈希表字段值
 
             pipe.execute()
 
@@ -185,6 +182,9 @@ class PromptTemplateManager:
         if not target:
             return False
 
+        agent_display = target.agent_name if target.agent_name else "公共"
+        print(f"\n[回滚前] {agent_display}:{target.scene} v{target.version} -> is_active: {target.is_active}")
+
         filter_conditions = [PromptTemplate.scene == target.scene]
         if target.agent_name:
             filter_conditions.append(PromptTemplate.agent_name == target.agent_name)
@@ -200,6 +200,13 @@ class PromptTemplateManager:
         ).update({PromptTemplate.is_active: 1})
 
         db.commit()
+
+        target_refreshed = db.query(PromptTemplate).filter(
+            PromptTemplate.id == template_id
+        ).first()
+
+        print(f"[回滚后] {agent_display}:{target.scene} v{target_refreshed.version} -> is_active: {target_refreshed.is_active}")
+        print(f"[✓] 版本回滚成功!\n")
 
         if self.use_redis and self.redis_client:
             self.load_all_effective_to_redis(db)

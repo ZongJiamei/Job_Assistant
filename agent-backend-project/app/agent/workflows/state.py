@@ -10,11 +10,11 @@ class WorkflowStatus(StrEnum):
     """学习工作流状态。"""
 
     CREATED = "created"
-    GENERATING_QUIZ = "generating_quiz"
-    WAITING_ANSWER = "waiting_answer"
-    GRADING = "grading"
-    COMPLETED = "completed"
-    FAILED = "failed"
+    GENERATING_QUIZ = "generating_quiz" #题目已生成
+    WAITING_ANSWER = "waiting_answer" #等待用户回答
+    GRADING = "grading" #批改中
+    COMPLETED = "completed" #已完成
+    FAILED = "failed" #已失败
 
 
 class LearningWorkflowState(BaseModel):

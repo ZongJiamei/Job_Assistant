@@ -1,0 +1,42 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+logs/
+*.log
+data/fastembed_cache/
+
+# 部署相关：前端构建产物不入库
+frontend-dist/
+
+# Private environment and server deployment configuration
+agent-backend-project/env.example
+agent-backend-project/deploy/
+agent-backend-project/docker-compose*.yml*
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+
+# Local environments, build outputs, user data and personal notes
+agentAI/
+node_modules/
+dist/
+uploads/
+.workbuddy/
+.codex/
+.agents/
+.aws/
+output/
+tmp/
+中间版本/
+面试准备记录.md
+*.zip
+*.bak
+*.sql
+*.sqlite
+*.sqlite3
+*.db

@@ -20,7 +20,7 @@ COPY . .
 
 # 预创建需要持久化的目录，并以非 root 用户运行。
 # 使用命名卷（named volume）时，Docker 会沿用镜像内目录的属主，
-# 从而避免非 root 用户写入卷目录时权限不足。
+# 从而避免非 root 用户写入卷目录时权限不足。#用户上传文件夹
 RUN mkdir -p /app/uploads /app/data/fastembed_cache \
     && useradd -m appuser \
     && chown -R appuser:appuser /app

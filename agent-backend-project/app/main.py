@@ -46,7 +46,7 @@ async def lifespan(_: FastAPI):
     yield
     engine.dispose()
 
-
+#在生产环境中，禁用 Swagger UI、Redoc 和 OpenAPI 规范文档
 _is_prod = settings.app_env == "production"
 app = FastAPI(
     title="User CRUD API",

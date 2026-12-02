@@ -1,4 +1,4 @@
-"""学习工作流接口模型。"""
+"""学习工作流接口模型。验证数据的合法性"""
 
 from __future__ import annotations
 
