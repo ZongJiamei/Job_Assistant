@@ -156,8 +156,6 @@ agent-backend-project/
 └── README.md                         # 项目说明
 ```
 
-> 说明：`app/services/upload_service.py`（教学版旧逻辑）不在结构图中列出，实际运行以 `upload_service_minio.py` 为准。
-
 ## 文件资源上传管理
 
 项目已支持统一资源管理（文件/图片/音频）：
@@ -181,11 +179,8 @@ agent-backend-project/
 - 原文件上传到 MinIO（`storage_scene=2` 除外）
 - 资源元数据写入 `resources` 表（`storage_path` 为 `minio://bucket/object_key`）
 - 仅当 `upload_purpose=1` 且图片类型时，更新 `users.avatar`
-- 教学版旧逻辑保留在 `app/services/upload_service.py`（不参与运行）
 - 实际运行逻辑在 `app/services/upload_service_minio.py`
 
-详细实现说明见：[docs/resource_upload_design.md](docs/resource_upload_design.md)
-数据完整性验收清单见：[docs/resource_data_integrity_acceptance.md](docs/resource_data_integrity_acceptance.md)
 
 ## 过期资源定时清理（每天 03:00）
 
