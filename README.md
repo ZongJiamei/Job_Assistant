@@ -18,6 +18,24 @@
 - **提示词管理**：支持提示词模板读取、版本管理、回滚和 Redis 缓存。
 - **基础治理**：JWT 鉴权、用户数据隔离、Redis 共享限流、异常处理、日志轮转和分层健康检查。
 
+## 界面预览
+
+**学习测评 · 出题**：在学习室中生成单选、多选和简答题，等待用户作答。
+
+![学习测评出题](docs/images/quiz-generate.png)
+
+**学习测评 · 评分**：提交答案后输出得分、逐题点评与参考要点，并给出整体评价和薄弱点。
+
+![学习测评评分结果](docs/images/quiz-result.png)
+
+**语音模拟面试**：确认候选人背景后启动 RTC 语音面试，实时展示 AI 提问与字幕。
+
+![语音模拟面试](docs/images/voice-interview.png)
+
+**测评笔记归档**：评分结果通过 A2A 接力生成测评概览笔记，可在笔记本中继续编辑。
+
+![测评笔记归档](docs/images/note-archive.png)
+
 ## 技术组成
 
 **后端**：Python 3.12、FastAPI、Pydantic、SQLAlchemy、Alembic、Uvicorn。
@@ -65,6 +83,8 @@ Job_Assistant/
 │   │   └── views/          # 登录、学习室、面试间、语音面试与笔记
 │   ├── package.json
 │   └── vite.config.ts
+├── docs/
+│   └── images/         # README 界面截图
 └── README.md
 ```
 
